@@ -64,10 +64,17 @@ class CustomerAuthorityGuard:
         self._transaction, self._bind = session.get_transaction(), session.get_bind()
         self._closed, self._held = False, False
         if (
-            required_role not in (SessionRole.FDE, SessionRole.ADMIN)
+            required_role not in (SessionRole.FDE, SessionRole.ADMIN, SessionRole.ANY)
             or not isinstance(required_role, SessionRole)
             or not isinstance(verified_token_roles, frozenset)
-            or required_role.value not in verified_token_roles
+            or (
+                not (
+                    SessionRole.FDE.value in verified_token_roles
+                    or SessionRole.ADMIN.value in verified_token_roles
+                )
+                if required_role is SessionRole.ANY
+                else required_role.value not in verified_token_roles
+            )
             or type(tenant_binding_revision) is not int
             or tenant_binding_revision < 1
         ):
@@ -91,7 +98,14 @@ class CustomerAuthorityGuard:
             or user.keycloak_sub != binding.subject
             or not isinstance(user.portal_roles, list)
             or not all(isinstance(role, str) for role in user.portal_roles)
-            or required_role.value not in user.portal_roles
+            or (
+                not (
+                    SessionRole.FDE.value in user.portal_roles
+                    or SessionRole.ADMIN.value in user.portal_roles
+                )
+                if required_role is SessionRole.ANY
+                else required_role.value not in user.portal_roles
+            )
         ):
             raise CustomerAuthorityUnavailableError("customer authority unavailable")
         # Deferred UNIQUE(tenant,principal) cannot be replaced by choosing the

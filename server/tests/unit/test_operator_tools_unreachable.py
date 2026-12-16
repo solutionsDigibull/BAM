@@ -13,6 +13,8 @@ TOOLS = {
     "sbam_api.identity.keycloak_erasure",
     "sbam_api.identity.repositories.tenant_admin",
     "sbam_api.identity.repositories.erasure",
+    "sbam_api.super_admin.admin",
+    "sbam_api.financial_reservations.terminal_admin",
 }
 TOOL_FILES = {m.removeprefix("sbam_api.").replace(".", "/") + ".py" for m in TOOLS}
 

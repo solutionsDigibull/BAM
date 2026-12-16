@@ -34,6 +34,9 @@ services:
     mem_limit: 1g
     environment:
       SBAM_ENV: development
+      # SF-13: enforce mandatory admin-approval in the disposable local stack even though SBAM_ENV is
+      # development (where `auto` would resolve off). Admins are created only via the approval flow.
+      REQUIRE_ADMIN_APPROVAL: "on"
   sbam-web:
     cpus: 0.5
     mem_limit: 512m

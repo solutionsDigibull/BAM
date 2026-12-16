@@ -17,7 +17,7 @@ from .test_central_identity_security_pg import (
     _stack_up as _stack_up,  # owned PG, not the compose stack
 )
 from .test_guarded_session_mutations_pg import _base_database as _base_database
-from .test_guarded_session_mutations_pg import database as _guarded_database  # noqa: F401
+from .test_guarded_session_mutations_pg import database as _guarded_database
 
 pytestmark = pytest.mark.integration
 
@@ -29,7 +29,7 @@ _DEFAULT_LEGACY_GRANT = (
 
 
 @pytest.fixture(scope="module")
-def owner_engine(_guarded_database: tuple[Engine, Engine, Any]) -> Iterator[Engine]:  # noqa: F811
+def owner_engine(_guarded_database: tuple[Engine, Engine, Any]) -> Iterator[Engine]:
     owner, _probe, _tables = _guarded_database
     yield owner
 
@@ -190,6 +190,11 @@ def test_activation_cli_revokes_and_proves_on_the_owner_database(
             monkeypatch.setattr(
                 activate_routing, "make_engine", lambda _dsn: _SavepointEngine(connection)
             )
+            # This fixture installs a SYNTHETIC caller_tenant_v1 stub (not the reviewed routine),
+            # which the routine-drift proof correctly flags; drift has its own real-install test
+            # (tests/api/test_routine_drift_postgres.py), so this test isolates the legacy-role
+            # proof.
+            monkeypatch.setattr(activate_routing, "activation_problems", lambda _c: [])
             assert activate_routing.main() == 0
             out = capsys.readouterr().out
             assert "no write access to the authority tables" in out

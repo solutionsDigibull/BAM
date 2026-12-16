@@ -47,7 +47,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 from test_codegen_assemble import stage_input
-from test_e12_2_ast_gate_stage import assembled, db, gate_stage, results, template  # noqa: F401
+from test_e12_2_ast_gate_stage import assembled, db, gate_stage, results, template
 
 DIGEST = "sha256:" + "ab" * 32
 IMAGE = f"registry.local/skill-runtime@{DIGEST}"
@@ -295,7 +295,7 @@ def test_e12_5_in_a_real_container_nothing_can_reach_out_or_write() -> None:
 
 @pytest.mark.integration
 def test_e12_5_t02_the_ms01_bundle_imports_in_the_skill_runtime_image(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
 ) -> None:
     """`SBAM_IMPORT_GATE_IMAGE=<a local skill-runtime image, tag or name@sha256:...>` (a local build
     of its `libs` stage also needs `SBAM_IMPORT_GATE_PYTHON=/opt/venv/bin/python`): FastMCP and
@@ -362,7 +362,7 @@ def run(stage: ImportGate, inp: BuildStageInput) -> uuid.UUID:
 
 
 def passed_earlier_gates(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     sessions: sessionmaker[Session],
     storage: LocalDiskBackend,
     inp: BuildStageInput,
@@ -380,7 +380,7 @@ def import_rows(sessions: sessionmaker[Session], inp: BuildStageInput) -> list[G
 
 
 def test_e12_5_t02_stage_passes_and_records_one_verdict(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -395,7 +395,7 @@ def test_e12_5_t02_stage_passes_and_records_one_verdict(
 
 
 def test_e12_5_t06_a_retry_leaves_a_single_gate_row(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -408,7 +408,7 @@ def test_e12_5_t06_a_retry_leaves_a_single_gate_row(
 
 
 def test_e12_5_a_failing_import_raises_gate_failed_with_the_findings(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -425,7 +425,7 @@ def test_e12_5_a_failing_import_raises_gate_failed_with_the_findings(
 
 @pytest.mark.parametrize("missing", [AST_GATES[0], STATIC_GATES[0], STATIC_GATES[-1]])
 def test_e12_5_nothing_runs_unless_the_earlier_gates_passed_this_bundle(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Path,
     missing: GateName,
 ) -> None:
@@ -443,7 +443,7 @@ def test_e12_5_nothing_runs_unless_the_earlier_gates_passed_this_bundle(
 
 
 def test_e12_5_a_verdict_about_another_bundle_does_not_count(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -459,7 +459,7 @@ def test_e12_5_a_verdict_about_another_bundle_does_not_count(
 
 
 def test_e12_5_a_tag_instead_of_a_digest_stops_the_stage_before_anything_runs(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -471,7 +471,7 @@ def test_e12_5_a_tag_instead_of_a_digest_stops_the_stage_before_anything_runs(
 
 
 def test_e12_5_infrastructure_trouble_is_retryable_and_records_nothing(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Path,
 ) -> None:
     class Down:

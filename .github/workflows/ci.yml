@@ -156,6 +156,7 @@ jobs:
         with: { persist-credentials: false }
       - *setup-uv
       - run: cd server && uv sync --locked
+      - run: scripts/ci/preflight.sh # cheap first: real-error lint, single head, collect, SQLite compat
       - run: scripts/ci/pg_security_gate.sh
 
   api:

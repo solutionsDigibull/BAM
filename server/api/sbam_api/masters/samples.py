@@ -39,11 +39,20 @@ def sample_rows() -> dict[MasterType, list[dict[str, str]]]:
     return {MasterType(k): rows for k, rows in raw.items()}
 
 
-def load_samples(session: Session, user: CurrentUser) -> MasterSamplesReport:
+def load_samples(
+    session: Session, user: CurrentUser, *, in_command: bool = False
+) -> MasterSamplesReport:
     """Upsert every sample master for the caller's tenant (tenant-level, not a project's)."""
     rows = sample_rows()
     reports = [
-        bulk_rows(session, user, mt, MasterBulkRequest(mode="upsert", rows=rows[mt]), None)
+        bulk_rows(
+            session,
+            user,
+            mt,
+            MasterBulkRequest(mode="upsert", rows=rows[mt]),
+            None,
+            in_command=in_command,
+        )
         for mt in ORDER
     ]
     record(
@@ -56,5 +65,6 @@ def load_samples(session: Session, user: CurrentUser) -> MasterSamplesReport:
         after={r.master_type.value: len(r.created) for r in reports},
         correlation_id=_correlation(),
     )
-    session.commit()
+    if not in_command:
+        session.commit()
     return MasterSamplesReport(reports=reports)

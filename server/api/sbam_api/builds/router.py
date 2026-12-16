@@ -37,6 +37,7 @@ from sbam_api.builds import (
 from sbam_api.builds.service import ensure_waiting, retry_build
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
@@ -244,6 +245,14 @@ async def _decide(
     """Apply the decision, then send the existing `retry` (the same key: a repeat is one signal).
     The decision is committed before the signal, so if the signal fails the FDE can press retry and
     still start from the decided ISATVON."""
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.builds import joined  # lazy: import cycle
+
+        return await joined.decide_via_runtime(
+            runtime, app_sessions(request.app.state), lambda: temporal_client(request), user,
+            project_id, workflow_id, sub_id, key, body, decision, if_match,
+        )  # fmt: skip
     client = await temporal_client(request)
     tenant_id = user.context(project_id).tenant_id
     sessions = app_sessions(request.app.state)

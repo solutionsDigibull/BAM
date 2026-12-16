@@ -88,6 +88,7 @@ class RequestChangeApply:
             payload,
             entity_type="sub_skill",
             entity_id=self.inp.sub_skill_id,
+            run_id=self.inp.run_id,
         )
 
     async def _mirror(self, state: RunState, stage: str, error: str | None) -> None:

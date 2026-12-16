@@ -108,7 +108,7 @@
   gap: 14px;
   justify-content: space-between;
   font-size: 12px;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
   padding: 15px 1px;
   line-height: 1.6;
 }
@@ -147,7 +147,7 @@
   font-size: 12px;
 }
 .adm-sheet .cell-muted {
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
 }
 /* search panel anchored to the toolbar field */
 .adm-sheet .search-cmd {
@@ -168,7 +168,7 @@
   font: inherit;
 }
 .adm-sheet .search-cmd input::placeholder {
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
 }
 .adm-sheet .search-icon {
   position: absolute;
@@ -176,7 +176,7 @@
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
   pointer-events: none;
 }
 .adm-sheet .search-clear {
@@ -188,7 +188,7 @@
   background: none;
   padding: 2px 7px;
   font-size: 14px;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
   cursor: pointer;
 }
 .adm-sheet .search-panel {
@@ -211,7 +211,7 @@
   font-size: 12px;
   letter-spacing: 1.1px;
   text-transform: uppercase;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
   padding: 10px 10px 6px;
 }
 .adm-sheet .search-item {
@@ -237,7 +237,7 @@
 }
 .adm-sheet .search-item small {
   margin-left: auto;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
   font-size: 12px;
 }
 .adm-sheet .search-item-main {
@@ -287,19 +287,19 @@
 .adm-sheet .search-empty {
   padding: 16px 10px;
   font-size: 14px;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
 }
 .adm-sheet .search-note {
   padding: 6px 10px 2px;
   font-size: 12px;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
 }
 .adm-sheet .search-footer {
   margin-top: 6px;
   padding: 9px 10px 7px;
   border-top: 1px solid #dce3ee;
   font-size: 12px;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
 }
 /* explicit save flow */
 .adm-sheet .savebar {
@@ -379,7 +379,7 @@
   overflow-wrap: anywhere;
 }
 .adm-preview-row .preview-arrow {
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
   text-align: center;
 }
 .adm-preview-actions {
@@ -444,7 +444,7 @@
   margin: 0;
   padding: 8px 10px;
   font-size: 12px;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
   white-space: normal;
 }
 .adm-pop-menu .menu-add {
@@ -604,7 +604,7 @@
   overflow-wrap: anywhere;
 }
 .adm-drawer .drawer-note {
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
   font-size: 13px;
   margin: 0;
 }
@@ -612,7 +612,7 @@
   padding: 10px 20px;
   border-top: 1px solid #dce3ee;
   font-size: 12px;
-  color: #7b8ba3;
+  color: var(--muted, #55667f);
 }
 @media (max-width: 600px) {
   .adm-sheet .toolbar {

@@ -6,6 +6,8 @@ import { emptyMessage } from "./masters-api";
 import { MastersScreen } from "./masters-screen";
 import { entry, LAYOUT } from "./test-fixtures";
 
+vi.mock("@/app/(auth)/actions", () => ({ verifyAdminMasters: vi.fn() }));
+
 const routes = (over: Record<string, unknown> = {}) => ({
   "GET /admin/master-types": { body: LAYOUT },
   "GET /admin/masters/ORGANIZATION": { body: { items: [] } },

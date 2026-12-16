@@ -1,4 +1,3 @@
-# ruff: noqa: F811 - the fixtures `h` and `client` are imported from the Commit tests
 """Audit P1-4 / P1-7 on the staging routes: they answer while their database reads run (loop lag),
 and the proxy reuses one HTTP client per app instead of building one per request. A shared client
 keeps cookies by default; here it must carry none from one FDE's request to the next."""
@@ -15,7 +14,7 @@ from sbam_api.staging import http as staging_http
 from sbam_api.staging import service as staging_service
 from sbam_contracts.api import API_BASE
 from test_wg17_staging_api import FakeDeployer, attach, commit, run_commit, staging_url
-from test_wg18_commit_api import FakeClient, client, h  # noqa: F401 - fixtures
+from test_wg18_commit_api import FakeClient, client, h
 
 
 def running(h: Any) -> None:

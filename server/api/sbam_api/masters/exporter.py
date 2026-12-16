@@ -61,8 +61,16 @@ def template() -> bytes:
     return _save(_layout())
 
 
-def export(session: Session, user: CurrentUser, project_id: uuid.UUID | None) -> tuple[str, bytes]:
-    """(file name, workbook bytes) of the caller's masters, audited as MASTERS_EXPORTED."""
+def export(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID | None,
+    *,
+    in_command: bool = False,
+) -> tuple[str, bytes]:
+    """(file name, workbook bytes) of the caller's masters, audited as MASTERS_EXPORTED. In a joined
+    command (`in_command`) the command owns the one commit: the audit and the read commit together,
+    so no export bytes exist for a request whose authority was refused."""
     if (
         project_id is not None
         and ProjectRepository(session, user.context()).get(project_id) is None
@@ -102,7 +110,8 @@ def export(session: Session, user: CurrentUser, project_id: uuid.UUID | None) ->
         correlation_id=_correlation(),
     )
     data = _save(book)
-    session.commit()
+    if not in_command:
+        session.commit()
     return name, data
 
 

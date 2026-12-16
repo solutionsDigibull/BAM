@@ -14,6 +14,10 @@ vi.mock("@/auth", () => ({
     },
 }));
 
+// The central session admit (src/lib/admit.ts has its own tests): "ok" unless a test says the session was revoked.
+const admitResult = vi.fn<() => Promise<string>>();
+vi.mock("@/lib/admit", () => ({ admit: () => admitResult() }));
+
 const { GET, POST } = await import("./route");
 
 const upstream = vi.fn<typeof fetch>();
@@ -35,6 +39,8 @@ describe("API proxy (E1.14)", () => {
     vi.stubEnv("SBAM_API_URL", "http://sbam-api:8000");
     vi.stubGlobal("fetch", upstream);
     session.mockResolvedValue({ accessToken: "session-token" });
+    admitResult.mockReset();
+    admitResult.mockResolvedValue("ok");
     upstream.mockReset();
     upstream.mockResolvedValue(
       new Response('{"ok":true}', { headers: { "content-type": "application/json", etag: '"5"' } }),
@@ -54,6 +60,50 @@ describe("API proxy (E1.14)", () => {
     expect(res.headers.get("etag")).toBe('"5"');
     expect([...res.headers.keys()]).not.toContain("authorization");
     expect(await res.text()).not.toContain("session-token");
+  });
+
+  it("preserves the RFC 9470 challenge so an approval can request fresh admin authentication", async () => {
+    const challenge =
+      'Bearer error="insufficient_user_authentication", acr_values="2", max_age="300"';
+    upstream.mockResolvedValue(
+      new Response("{}", {
+        status: 401,
+        headers: { "content-type": "application/problem+json", "www-authenticate": challenge },
+      }),
+    );
+    const res = await call(GET, "api/v1/admin/account-approvals");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toBe(challenge);
+    expect(res.headers.get("authorization")).toBeNull();
+  });
+
+  it("m2 a REVOKED session is 401 on every route, /workspaces included, and nothing reaches the API", async () => {
+    admitResult.mockResolvedValue("revoked");
+    for (const path of ["api/v1/workspaces", "api/v1/me", "api/v1/projects"]) {
+      const res = await call(GET, path);
+      expect(res.status).toBe(401);
+      expect(await res.text()).not.toContain("tenant");
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("m2 an unreachable authority is not a revoke for data routes: the request goes on (the API re-admits it)", async () => {
+    admitResult.mockResolvedValue("unavailable");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect((await call(GET, "api/v1/projects")).status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("proxy_admit_unavailable"));
+    warn.mockRestore();
+  });
+
+  it("m2 the account routes (/workspaces) FAIL CLOSED when the authority is unreachable: the API does not re-admit them", async () => {
+    admitResult.mockResolvedValue("unavailable");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const path of ["api/v1/workspaces", "api/v1/workspaces/select"]) {
+      expect((await call(path.endsWith("select") ? POST : GET, path)).status).toBe(503);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("ws01 forwards the workspace context ONLY from the httpOnly cookie, never from a header", async () => {
@@ -234,6 +284,32 @@ describe("API proxy (E1.14)", () => {
       expect(res.status).toBe(403);
     }
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["GET", "api/v1/admin/smtp/status"],
+    ["POST", "api/v1/admin/filetypes/import"],
+    ["GET", "api/v1/Admin/SMTP/Status"],
+  ])(
+    "adr0049_t01 %s /%s is never forwarded: 404 with no outbound request",
+    async (method, path) => {
+      const handler = method === "POST" ? POST : GET;
+      const res = await call(handler, path, {
+        method,
+        headers: { origin: ORIGIN, host: "localhost:3000" },
+      });
+      expect(res.status).toBe(404);
+      expect(upstream).not.toHaveBeenCalled();
+    },
+  );
+
+  it("adr0049_t02 routes next to the super-admin ones still forward", async () => {
+    for (const path of ["api/v1/admin/filetypes", "api/v1/admin/account-approvals"]) {
+      upstream.mockClear();
+      const res = await call(GET, path);
+      expect(res.status).toBe(200);
+      expect(upstream).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("turns a non-JSON upstream 5xx into problem+json 502", async () => {

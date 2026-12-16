@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Annotated
 
 import anyio.to_thread
@@ -32,8 +33,9 @@ from sbam_api.core.conventions import ApiError, etag, not_found
 from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.ratelimit import SlidingWindow
 from sbam_api.core.request_session import request_scoped
+from sbam_api.core.settings import admin_approval_required
 from sbam_api.db.session import app_sessions
-from sbam_api.invitations import service
+from sbam_api.invitations import service, tokens
 from sbam_api.invitations.config import InvitationConfig
 from sbam_api.invitations.models import Invitation
 
@@ -80,9 +82,25 @@ def create_invitation(
     if runtime is not None:
         from sbam_api.invitations import joined  # lazy: import cycle
 
-        made = joined.create_via_runtime(runtime, user, body, _config(request), idempotency_key)
+        made = joined.create_via_runtime(
+            runtime,
+            user,
+            body,
+            _config(request),
+            idempotency_key,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
+        )
         return _out(service.get(session, user, made), response)
-    return _out(service.create(session, user, body, _config(request)), response)
+    return _out(
+        service.create(
+            session,
+            user,
+            body,
+            _config(request),
+            require_admin_approval=admin_approval_required(request.app.state.settings),
+        ),
+        response,
+    )
 
 
 @router.get("/admin/invitations")
@@ -161,8 +179,34 @@ def _accept_budget(request: Request, config: InvitationConfig) -> None:
         )
 
 
+def accept_db(request: Request) -> Iterator[Session | None]:
+    """No request session when the platform accept LOGIN serves the token (routing ON: the tenant is
+    unknown until the token is looked up, so no tenant principal can be opened for it)."""
+    if getattr(request.app.state, "platform_invitations", None) is not None:
+        yield None
+        return
+    yield from db(request)
+
+
+AcceptDb = Annotated[Session | None, Depends(accept_db)]
+
+
+def membership_db(request: Request) -> Iterator[Session | None]:
+    """No request session when the ACCOUNT authority serves the accept (routing ON): the signed-in
+    account may have no selected tenant, so a tenant principal cannot be opened for it (it would
+    fail closed as a 503).
+    """
+    if getattr(request.app.state, "platform_accounts", None) is not None:
+        yield None
+        return
+    yield from db(request)
+
+
+MembershipDb = Annotated[Session | None, Depends(membership_db)]
+
+
 @router.post("/invitations/accept", dependencies=[Depends(internal)])
-async def accept_invitation(request: Request, session: Db) -> InvitationAccepted:
+async def accept_invitation(request: Request, session: AcceptDb) -> InvitationAccepted:
     """Single-use. Unknown, expired, consumed, revoked, wrong-tenant and malformed tokens are all
     the same 404 (the body is parsed here, not by FastAPI, so a malformed one is not a 422)."""
     _accept_budget(request, _config(request))
@@ -170,6 +214,19 @@ async def accept_invitation(request: Request, session: Db) -> InvitationAccepted
         body = InvitationAccept.model_validate_json(await request.body())
     except ValidationError:
         raise not_found() from None
+    platform = getattr(request.app.state, "platform_invitations", None)
+    if (
+        platform is not None
+    ):  # fixed-LOGIN routing: the token, not a tenant principal, finds the tenant
+        hit = await anyio.to_thread.run_sync(
+            platform.accept, tokens.hash_token(body.token), datetime.now(UTC)
+        )
+        if hit is None:
+            tokens.matches(body.token, tokens.DUMMY_HASH)  # same work as a hit: no timing oracle
+            raise not_found()
+        return InvitationAccepted(state=InvitationState.ACCEPTED, continue_url=None)
+    if session is None:  # the legacy single-database path needs a session
+        raise RuntimeError("invitation accept needs the platform channel or a session")
     await anyio.to_thread.run_sync(service.accept, session, body)
     return InvitationAccepted(state=InvitationState.ACCEPTED, continue_url=None)
 
@@ -209,18 +266,62 @@ def invite_existing_account(
         from sbam_api.invitations import joined  # lazy: import cycle
 
         made = joined.create_via_runtime(
-            runtime, user, body, _config(request), idempotency_key, membership=True
+            runtime,
+            user,
+            body,
+            _config(request),
+            idempotency_key,
+            membership=True,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         )
         return _out(service.get(session, user, made), response)
-    return _out(service.create(session, user, body, _config(request), membership=True), response)
+    return _out(
+        service.create(
+            session,
+            user,
+            body,
+            _config(request),
+            membership=True,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
+        ),
+        response,
+    )
 
 
 @router.post("/memberships/accept")
 def accept_membership(
-    body: MembershipAccept, account: Account, session: Db, request: Request
+    body: MembershipAccept, account: Account, session: MembershipDb, request: Request
 ) -> MembershipJoined:
     """Single use. The caller is the signed-in account; unknown, expired, consumed, revoked, wrong
     address and unverified email are all the same 404."""
     _accept_budget(request, _config(request))
+    accounts = getattr(request.app.state, "platform_accounts", None)
+    if accounts is not None:  # routed: the ACCOUNT authority, tenant from the token only
+        from sbam_api.db.platform_access import accept_membership
+
+        hit = (
+            None
+            if not account.session_id
+            else accept_membership(
+                accounts,
+                issuer=request.app.state.auth.sessions.issuer,
+                subject=account.keycloak_sub,
+                sid=account.session_id,
+                token_hash=tokens.hash_token(body.token),
+                verified_email=account.email,  # the VERIFIED token email, never the request body
+                email_verified=account.email_verified,
+                display_name=account.display_name,
+            )
+        )
+        if hit is None:
+            tokens.matches(body.token, tokens.DUMMY_HASH)  # no timing oracle
+            raise not_found()
+        return MembershipJoined(
+            tenant_id=hit["tenant_id"], name=hit["tenant_name"], roles=hit["roles"]
+        )
+    if (
+        session is None
+    ):  # routing is on but the account authority is not configured: refuse rather than fall back
+        raise not_found()
     tenant, roles = service.accept_membership(session, account, body.token)
     return MembershipJoined(tenant_id=tenant.id, name=tenant.name, roles=roles)

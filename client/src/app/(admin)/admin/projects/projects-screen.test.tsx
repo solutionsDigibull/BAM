@@ -22,6 +22,16 @@ const openRowAction = async (label: RegExp) => {
   fireEvent.click(await screen.findByRole("button", { name: label }));
 };
 
+// antd Select (mode="tags"): Enter commits the typed text as a tag. rc-select locks the Enter key
+// after one press and only releases it on keyup (to stop a held key re-firing onChange), so a typed
+// Enter must be followed by its keyup or every tag after the first is silently dropped.
+const addTag = (value: string) => {
+  const input = screen.getByRole("combobox", { name: /^Domain tags/ });
+  fireEvent.change(input, { target: { value } });
+  fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13, which: 13 });
+  fireEvent.keyUp(input, { key: "Enter", code: "Enter", keyCode: 13, which: 13 });
+};
+
 describe("Admin Projects screens (E3.9)", () => {
   test("e3_9_t01 empty list shows 'Create your first project'", async () => {
     fakeApi({ [LIST]: { body: { items: [] } } });
@@ -71,6 +81,58 @@ describe("Admin Projects screens (E3.9)", () => {
       client_name: null,
       description: null,
       context_notes: null,
+      domain_tags: [],
+    });
+  });
+
+  test("domain tags are typed as free text and sent on create", async () => {
+    const api = fakeApi({ [LIST]: { body: { items: [] } }, "POST /admin/projects": { body: P } });
+    renderWithRefine(<ProjectsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /New project/ }));
+    fireEvent.change(await screen.findByLabelText("Project name"), {
+      target: { value: "Tagged project" },
+    });
+    addTag("Education");
+    addTag("CRM");
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === "POST")).toBe(true));
+    const post = api.calls.find((c) => c.method === "POST")!;
+    expect(JSON.parse(String(post.init.body))).toMatchObject({
+      domain_tags: ["Education", "CRM"],
+    });
+  });
+
+  test("duplicate domain tags (case-insensitive) are refused before calling the API", async () => {
+    const api = fakeApi({ [LIST]: { body: { items: [] } } });
+    renderWithRefine(<ProjectsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /New project/ }));
+    fireEvent.change(await screen.findByLabelText("Project name"), {
+      target: { value: "Tagged project" },
+    });
+    addTag("Education");
+    addTag("education");
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    expect(await screen.findByText("Tags must be unique.")).toBeDefined();
+    expect(api.calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  test("an existing project's domain tags pre-fill the form and an edit sends them back", async () => {
+    const tagged = project({ domain_tags: ["Education"] });
+    const api = fakeApi({
+      [LIST]: { body: { items: [tagged] } },
+      [`GET /admin/projects/${tagged.id}`]: { body: tagged, etag: '"1"' },
+      [`PATCH /admin/projects/${tagged.id}`]: { body: tagged },
+    });
+    renderWithRefine(<ProjectsScreen />);
+    await openRowAction(/^Edit /);
+    await screen.findByRole("combobox", { name: /^Domain tags/ });
+    await waitFor(() => expect(screen.getAllByText("Education").length).toBeGreaterThan(0));
+    addTag("CRM");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === "PATCH")).toBe(true));
+    const patch = api.calls.find((c) => c.method === "PATCH")!;
+    expect(JSON.parse(String(patch.init.body))).toMatchObject({
+      domain_tags: ["Education", "CRM"],
     });
   });
 

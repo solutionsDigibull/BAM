@@ -247,8 +247,7 @@ def dangling_findings(dag: DagLike, interfaces: Mapping[str, Interface]) -> tupl
         Finding(
             Check.DAG_DANGLING_INPUT,
             skill,
-            f"required input {field} has no upstream output and is not in "
-            "s_source.external_data",
+            f"required input {field} has no upstream output and is not in s_source.external_data",
         )
         for skill in mid_chain
         if (interface := interfaces.get(skill)) is not None

@@ -31,6 +31,7 @@ from sbam_workers.build.codegen.bodies import GeneratedBodies, generate_bodies
 from sbam_workers.build.codegen.package import agent_mode
 from sbam_workers.build.codegen.render import RenderedSkeleton
 from sbam_workers.build.codegen.store import LoadedTemplate
+from sbam_workers.fenced import run_fenced
 from sbam_workers.llm.client import LlmClient
 from sbam_workers.llm.store import LlmScope
 
@@ -71,6 +72,27 @@ class SqlAttemptStore:
     def _ctx(self, inp: BuildStageInput) -> TenantContext:
         return TenantContext(inp.tenant_id, inp.project_id)
 
+    def _fenced(self, inp: BuildStageInput, label: str, business: Any) -> uuid.UUID | None:
+        """Bar 2: the attempt row commits under the run's grant; a retry of a committed write finds
+        the row by its key."""
+
+        def replay(session: Session) -> uuid.UUID | None:
+            row = CodeAttemptRepository(session, self._ctx(inp)).find(
+                inp.sub_skill_id, inp.build_no, inp.cycle, inp.attempt
+            )
+            return None if row is None else row.id
+
+        key = f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"
+        return run_fenced(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            f"bodies_{label}:{key}",
+            [key],
+            business,
+            replay,
+        )
+
     def find(self, inp: BuildStageInput) -> tuple[uuid.UUID, str] | None:
         with self.sessions() as session:
             row = CodeAttemptRepository(session, self._ctx(inp)).find(
@@ -86,7 +108,8 @@ class SqlAttemptStore:
         what the bodies were written for. No model call, no new `llm_calls` rows."""
         if inp.cycle != 0 or inp.attempt != 0 or inp.build_no < 2:
             return None
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID | None:
             ctx = self._ctx(inp)
             stored = CodeAttemptRepository(session, ctx).newest_stored(
                 inp.sub_skill_id, inp.build_no
@@ -118,11 +141,14 @@ class SqlAttemptStore:
             session.commit()
             return row.id
 
+        return self._fenced(inp, "reuse_stored", business)
+
     def record_package(
         self, inp: BuildStageInput, given: BodiesInputs, out: AgentBodies
     ) -> uuid.UUID:
         """Agent package mode: the glue bodies plus the agent's modules, no `llm_calls` rows."""
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID | None:
             row: CodeAttempt = CodeAttemptRepository(session, self._ctx(inp)).record(
                 {
                     "workflow_id": inp.workflow_id,
@@ -149,10 +175,15 @@ class SqlAttemptStore:
             session.commit()
             return row.id
 
+        done = self._fenced(inp, "record_package", business)
+        if done is None:
+            raise RuntimeError("the code attempt was not recorded")
+        return done
+
     def record(
         self, inp: BuildStageInput, scope: LlmScope, given: BodiesInputs, out: GeneratedBodies
     ) -> uuid.UUID:
-        with self.sessions() as session:
+        def business(session: Session) -> uuid.UUID | None:
             calls = LlmCallRepository(session, self._ctx(inp)).for_activity(
                 scope.temporal_workflow_id, scope.activity_id
             )
@@ -181,6 +212,11 @@ class SqlAttemptStore:
             )
             session.commit()
             return row.id
+
+        done = self._fenced(inp, "record", business)
+        if done is None:
+            raise RuntimeError("the code attempt was not recorded")
+        return done
 
 
 def precheck_failed(attempt_id: uuid.UUID) -> ApplicationError:

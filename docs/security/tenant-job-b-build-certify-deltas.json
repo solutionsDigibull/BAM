@@ -1,0 +1,214 @@
+{
+ "server/workers/sbam_workers/build/assemble.py::assembled": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/assemble.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/assemble.py::failed": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/audit_failure.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/audit_failure.py::record_build_failure": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/bodies.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/bodies.py::record": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/bodies.py::record_package": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/bodies.py::reuse_stored": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/change_note.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/change_note.py::settle": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/correct.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/correct.py::record": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/correct.py::record_held": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/correct.py::record_package": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/gates/ast_gate.py::_record": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/gates/ast_gate.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/gates/static_gate.py::_quarantine": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/gates/static_gate.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/gates/stored_bundle.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/gates/stored_bundle.py::record_verdicts": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/image_stage.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/image_stage.py::save": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/libraries.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/libraries.py::run": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/manifest.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/manifest.py::gate_failed": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/manifest.py::save": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/repo_attach.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/repo_attach.py::put": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/repo_choice.py::_put": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/repo_choice.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/schema_sql/activity.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/schema_sql/activity.py::save": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/schema_sql/apply.py::_check": [
+  "exempt",
+  "writes only to a disposable scratch Postgres (dsn argument), never the SBAM database; the commit() is a scratch-connection commit"
+ ],
+ "server/workers/sbam_workers/build/server_stage.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/server_stage.py::save": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/ui_stage.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/ui_stage.py::compile_failed": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/ui_stage.py::save": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/ui_stage.py::save_dist": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/workflow_manifest.py::_reject": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/workflow_manifest.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/build/workflow_manifest.py::save": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/certify/reuse_step.py::_reuse": [
+  "restricted_identity",
+  "Bar 2: runs only inside the fenced reuse_all business step (one fenced activity per Sub-Skill)"
+ ],
+ "server/workers/sbam_workers/certify/reuse_step.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/certify/reuse_step.py::reuse_all": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/certify/subskill.py::_certify": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/certify/subskill.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/certify/workflow.py::business": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/certify/workflow.py::certify_macros": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/certify/workflow.py::certify_workflow": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ],
+ "server/workers/sbam_workers/certify/workflow.py::validate_workflow": [
+  "restricted_identity",
+  "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites"
+ ]
+}

@@ -11,7 +11,7 @@ uses them:
 
 import uuid
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sbam_contracts.identity import TenantStatus, UserStatus
@@ -22,6 +22,8 @@ from sqlalchemy.orm import Session
 from sbam_api.core.auth import ROLE_ADMIN
 from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.identity.models import RevokedSession, Tenant, User
+from sbam_api.identity.provisioning_models import ProvisioningOperation
+from sbam_api.invitations.models import Invitation
 
 
 def list_tenants(session: Session, after: uuid.UUID | None, limit: int) -> list[Tenant]:
@@ -72,6 +74,62 @@ def update_user_if(
         update(User)
         .where(User.id == row.id, User.tenant_id == row.tenant_id, when)
         .values(row_version=User.row_version + 1, **values)
+        .execution_options(synchronize_session=False)
+    )
+    return bool(session.execute(stmt).rowcount)  # type: ignore[attr-defined]
+
+
+def activation_eligible(
+    tenant_id: uuid.UUID, email: str, subject: str, now: datetime
+) -> ColumnElement[bool]:
+    """The `WHEN` of the legacy `INVITED -> ACTIVE` UPDATE (twin of `bam_auth.mirror_login_v1`): the
+    verified mailbox equals the row's invited address AND a durable onboarding record exists: an
+    ACCEPTED invitation, an unexpired PENDING one, or an ACTIVE/COMPLETE provisioning operation of
+    this subject. One statement: the check and the flip cannot be separated (no TOCTOU)."""
+    invited = (
+        select(Invitation.id)
+        .where(
+            Invitation.tenant_id == tenant_id,
+            func.lower(Invitation.email) == func.lower(User.email),
+            Invitation.deleted_at.is_(None),
+            or_(
+                Invitation.state == "ACCEPTED",
+                and_(Invitation.state == "PENDING", Invitation.expires_at > now),
+            ),
+        )
+        .exists()
+    )
+    provisioned = (
+        select(ProvisioningOperation.id)
+        .where(
+            ProvisioningOperation.tenant_id == tenant_id,
+            ProvisioningOperation.source_kind == "INVITATION",
+            ProvisioningOperation.idp_subject == subject,
+            ProvisioningOperation.checkpoint.in_(("ACTIVE", "COMPLETE")),
+            ProvisioningOperation.deleted_at.is_(None),
+        )
+        .exists()
+    )
+    return and_(
+        User.status == "INVITED", func.lower(User.email) == email.lower(), or_(invited, provisioned)
+    )
+
+
+def consume_direct_invitation(
+    session: Session, tenant_id: uuid.UUID, email: str, now: datetime
+) -> bool:
+    """Single use: the activation that used a PENDING invitation spends it (PENDING -> ACCEPTED) in
+    the SAME transaction. A provisioning-backed activation has no PENDING row to spend (0 rows,
+    fine)."""
+    stmt = (
+        update(Invitation)
+        .where(
+            Invitation.tenant_id == tenant_id,
+            func.lower(Invitation.email) == email.lower(),
+            Invitation.state == "PENDING",
+            Invitation.deleted_at.is_(None),
+        )
+        .values(state="ACCEPTED", accepted_at=now, row_version=Invitation.row_version + 1)
         .execution_options(synchronize_session=False)
     )
     return bool(session.execute(stmt).rowcount)  # type: ignore[attr-defined]
@@ -229,3 +287,59 @@ def add_revoked_session(
     """Insert the row unless it is there; the caller commits."""
     if session.get(RevokedSession, sid) is None:
         session.add(RevokedSession(sid=sid, keycloak_sub=keycloak_sub, expires_at=expires_at))
+
+
+INVITE_OUTCOMES = (
+    "USER_INVITED",
+    "USER_INVITE_SKIPPED",
+    "USER_INVITE_FAILED",
+    "USER_INVITE_RECONCILED",
+)
+
+
+def open_invite_intents(
+    session: Session, committed_before: datetime, window: timedelta, limit: int
+) -> list[tuple[uuid.UUID, str, str, list[str]]]:
+    """(tenant, operation id, email, roles) of `USER_INVITE_REQUESTED` intents committed before
+    the cutoff (inside `window`) that have NO outcome row (`INVITE_OUTCOMES`) carrying the same
+    operation id. Rows are tenant-scoped by the caller's session; the operation id alone links an
+    intent to its outcome."""
+    from sbam_api.audit.models import AuditLog
+
+    rows = session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == "USER_INVITE_REQUESTED",
+            AuditLog.at < committed_before,
+            AuditLog.at > committed_before - window,
+        )
+        .order_by(AuditLog.at)
+        .limit(limit * 4)
+    ).all()
+    out: list[tuple[uuid.UUID, str, str, list[str]]] = []
+    for row in rows:
+        after = row.after or {}
+        operation = after.get("operation_id")
+        if row.tenant_id is None or not operation or not after.get("email"):
+            continue
+        closed = session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
+                AuditLog.tenant_id == row.tenant_id,
+                AuditLog.action.in_(INVITE_OUTCOMES),
+                AuditLog.after["operation_id"].as_string() == operation,
+            )
+        )
+        if closed:
+            continue
+        roles = list(after.get("roles") or [])
+        out.append((row.tenant_id, str(operation), str(after["email"]), roles))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def user_row_exists(session: Session, keycloak_sub: str) -> bool:
+    count = select(func.count()).select_from(User).where(User.keycloak_sub == keycloak_sub)
+    return bool(session.scalar(count))

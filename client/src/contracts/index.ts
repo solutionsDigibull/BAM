@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:45cd7ed8ecbf8ccb2347bcfcb9b7a0f4a94442643ae3cc319927e08f14a38697
+// source-sha256:c191fd575b8a88953ffb28b9b2ba987c91c66af9c264931cc665b8fd8cbad28f
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -28,6 +28,7 @@ export type ErrorCode =
   | "RESOURCE_LOCKED"
   | "RATE_LIMITED"
   | "SERVICE_UNAVAILABLE"
+  | "FEATURE_UNAVAILABLE"
   | "INTERNAL_ERROR"
   | "IDEMPOTENCY_KEY_REUSED"
   | "INVALID_CURSOR"
@@ -40,6 +41,7 @@ export type ErrorCode =
   | "IDP_UNAVAILABLE"
   | "LAST_ADMIN"
   | "USER_EXISTS"
+  | "EMAIL_DOMAIN_NOT_ALLOWED"
   | "DUPLICATE_NAME"
   | "PROJECT_ARCHIVED"
   | "DRAFT_EXISTS"
@@ -76,6 +78,7 @@ export type ErrorCode =
   | "SOW_VERSION_CONFLICT"
   | "SOW_GENERATING"
   | "EXPORT_TIMEOUT"
+  | "CLARIFY_TIMEOUT"
   | "NO_APPROVED_SOW"
   | "NOT_IN_REVIEW"
   | "PIPELINE_RUNNING"
@@ -379,6 +382,16 @@ export type ManifestStatus = "DRAFT" | "VALIDATING" | "APPROVED" | "SUPERSEDED";
  * via the `definition` "CertificationState".
  */
 export type CertificationState = "CERTIFIED" | "FROZEN";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyMode".
+ */
+export type EmailPolicyMode = "any" | "allowlist";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DomainKind".
+ */
+export type DomainKind = "public" | "company";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "SowVersionStatus".
@@ -919,6 +932,10 @@ export interface SbamContracts {
   SettingRow?: SettingRow;
   SystemSettings?: SystemSettings;
   SystemSettingsView?: SystemSettingsView;
+  EmailPolicyPut?: EmailPolicyPut;
+  EmailPolicyView?: EmailPolicyView;
+  EmailPolicyImpactItem?: EmailPolicyImpactItem;
+  EmailPolicyImpact?: EmailPolicyImpact;
   ManifestVersionList?: ManifestVersionList;
   ManifestView?: ManifestView;
   ReadmeTab?: ReadmeTab;
@@ -4362,6 +4379,64 @@ export interface SystemSettingsView {
   is_default: boolean;
 }
 /**
+ * Replaces the tenant's policy. `If-Match` carries the row version (0 while no row exists).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyPut".
+ */
+export interface EmailPolicyPut {
+  mode: EmailPolicyMode;
+  /**
+   * @maxItems 500
+   */
+  domains?: DomainEntry[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DomainEntry".
+ */
+export interface DomainEntry {
+  domain: string;
+  kind: DomainKind;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyView".
+ */
+export interface EmailPolicyView {
+  mode: EmailPolicyMode;
+  domains: EmailPolicyDomain[];
+  is_default: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyDomain".
+ */
+export interface EmailPolicyDomain {
+  domain: string;
+  kind: DomainKind;
+  added_at?: string | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyImpactItem".
+ */
+export interface EmailPolicyImpactItem {
+  kind: string;
+  id: string;
+  email: string;
+  state: string;
+}
+/**
+ * Who the CURRENT policy would no longer admit. Listing only: nothing is revoked or deleted.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyImpact".
+ */
+export interface EmailPolicyImpact {
+  items: EmailPolicyImpactItem[];
+}
+/**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ManifestVersionList".
  */
@@ -4809,6 +4884,10 @@ export interface SowOverview {
   current?: SowVersionSummary | null;
   approved?: SowVersionSummary | null;
   etag: string;
+  /**
+   * @maxItems 50
+   */
+  sources_changed?: string[];
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -4969,6 +5048,85 @@ export interface SowDiffItem {
  */
 export interface SowRegenerateRequest {
   hint?: string | null;
+  answers?:
+    | []
+    | [ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ClarifyAnswer".
+ */
+export interface ClarifyAnswer {
+  id: string;
+  question: string;
+  answer: string;
 }
 /**
  * POST P/sow/versions/{v}/approve (E7.1): the hash of the version the FDE reviewed.
@@ -5415,6 +5573,7 @@ export interface Project {
   description: string | null;
   context_notes: string | null;
   allow_restricted?: boolean;
+  domain_tags?: string[];
   goal?: string | null;
   status: ProjectStatus;
   pipeline_state: ProjectPipelineState;
@@ -5434,6 +5593,144 @@ export interface ProjectCreate {
   client_name?: string | null;
   description?: string | null;
   context_notes?: string | null;
+  /**
+   * @maxItems 20
+   *
+   * Items: Pattern: `^[^\x00-\x1f\x7f-\x9f]*$`
+   */
+  domain_tags?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
 }
 /**
  * Partial update: only the fields sent change. `null` clears an optional field.
@@ -5447,6 +5744,140 @@ export interface ProjectPatch {
   description?: string | null;
   context_notes?: string | null;
   allow_restricted?: boolean | null;
+  domain_tags?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | null;
 }
 /**
  * `PUT /projects/{id}/goal` with `If-Match` (#720): the new goal; `null` clears it.
@@ -6359,6 +6790,7 @@ export interface RulesPayloadV03 {
   record_status?: string;
   effective_expiry?: string;
   skill_ref?: string;
+  tags?: string;
   applies_to?: string;
   fde_use?: string;
   client_use?: string;
@@ -6633,6 +7065,7 @@ export interface AgentsPayloadV03 {
   source?: string;
   tools?: string;
   model?: string;
+  tags?: string;
   legacy_0_2?: {
     [k: string]: string | undefined;
   } | null;
@@ -6652,6 +7085,7 @@ export interface SkillsPayloadV03 {
   outcome?: string;
   next?: string;
   references?: string;
+  tags?: string;
   legacy_0_2?: {
     [k: string]: string | undefined;
   } | null;
@@ -6672,6 +7106,7 @@ export interface ToolingPayloadV03 {
   record_type?: string;
   source_tab?: string;
   bullm_badge?: string;
+  tags?: string;
   legacy_0_2?: {
     [k: string]: string | undefined;
   } | null;
@@ -7199,12 +7634,17 @@ export interface PurgeTarget {
 /**
  * Input of the per-document purge activity; `as_of` is the workflow clock (workflow.now()).
  *
+ * `round` is the outer `PurgeDeleted` loop iteration this target was listed in (0 for callers
+ * outside the workflow, e.g. direct tests): it keys the Bar-2 run id (`purge_round_run_id`), so a
+ * retry of the same round replays under the same grant and a later round gets its own.
+ *
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "PurgeRequest".
  */
 export interface PurgeRequest {
   target: PurgeTarget;
   as_of: string;
+  round?: number;
 }
 /**
  * What one `PurgeDeleted` run did. `failed` documents are retried by the next run.
@@ -9865,6 +10305,7 @@ export interface StagingStartRequest {
    */
   secret_names?: string[];
   requested_by: string;
+  run_id?: string | null;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema

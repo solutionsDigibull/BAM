@@ -109,3 +109,11 @@ after the final flush.
    USER_ATTRIBUTED, logout-all kills SESSION_BOUND, origin-user disable kills USER_ATTRIBUTED.
 5. Vertical slice on ONE writer (`apply_pipeline_transition`), then the mechanical migration of the
    tenant_job / derived-worker writers.
+
+
+## Tenant-scope runs (migration 0110, reviewed 2026-12-12)
+A run grant's `project_id` may be NULL for `TENANT_DURABLE` and `USER_ATTRIBUTED` runs (work that belongs to the tenant, e.g.
+the tenant-wide masters import). `SESSION_BOUND` still requires a project. The capture routine skips the project lock for a
+NULL project; the tenant stays locked FOR SHARE and must be ACTIVE. A tenant-scope `USER_ATTRIBUTED` origin must be an
+ACTIVE `sbam-admin` at creation and at every capture (project membership never grants tenant-wide authority). Downgrade of
+the migration is refused while tenant-scope grants exist.

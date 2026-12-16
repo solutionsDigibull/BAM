@@ -6,7 +6,8 @@
       "1.1.0": "fe343d8570ae1ad5bd746f3a7dd20f7e60f38d960cca551826bb0db2591b528a"
     },
     "workflow-ui": {
-      "1.0.0": "23cb7861a34fa28998297b2bff43275e7a2df731ddc51fb55bc0f5518bf56eb1"
+      "1.0.0": "23cb7861a34fa28998297b2bff43275e7a2df731ddc51fb55bc0f5518bf56eb1",
+      "1.0.1": "b18b01f4c69395de10a348a725c79a0cd6242b32ca3cffcd4f5df3aac1f2be71"
     }
   }
 }

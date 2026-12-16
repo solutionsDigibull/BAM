@@ -259,9 +259,11 @@ def attach(
             created_by=str(user.user_id),
         )
         try:
-            repo.add(document)
+            with (
+                session.begin_nested()
+            ):  # a savepoint: the race loses only this insert, not the caller's work
+                repo.add(document)
         except IntegrityError:  # the same file was attached by a request that finished first
-            session.rollback()
             winner = _repo(session, user).in_scope(project_id, sha256)
             if winner is None:
                 raise

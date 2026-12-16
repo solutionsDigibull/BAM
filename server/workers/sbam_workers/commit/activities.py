@@ -33,6 +33,7 @@ from sbam_api.connections.crypto import KeyRing
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.settings import deployed_env
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.staging import records
 from sbam_api.storage.base import StorageBackend
 from sbam_api.storage.factory import make_backend
@@ -64,6 +65,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import run_fenced
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 from sbam_workers.staging.deployer import make_deployer
@@ -100,6 +102,24 @@ class CommitSteps:
     def _ctx(inp: WorkflowCommitInput) -> TenantContext:
         return TenantContext(inp.tenant_id, inp.project_id)
 
+    def _run(
+        self,
+        inp: WorkflowCommitInput,
+        activity_id: str,
+        payload: list[str],
+        business: Callable[[Session], None],
+    ) -> None:
+        """Bar 2: the run's CURRENT authority gates the write. None of these writers need a replay
+        to read anything back (each builds its own IdResult/WorkflowCommitResult from inputs already
+        in hand), so `run_fenced` with no `on_replay` is enough: a replay just does nothing."""
+        if isinstance(self.sessions, RoutedSessions):
+            if inp.run_id is None:
+                raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+            run_fenced(self.sessions, inp.tenant_id, inp.run_id, activity_id, payload, business)
+        else:
+            with self.sessions() as session:
+                business(session)
+
     def recheck(self, inp: WorkflowCommitInput) -> IdResult:
         with self.sessions() as session:
             try:
@@ -111,49 +131,51 @@ class CommitSteps:
         return IdResult(id=inp.workflow_id)
 
     def freeze(self, inp: WorkflowCommitInput) -> IdResult:
-        with self.sessions() as session:
-            try:
-                self.freezer.freeze(
-                    session,
-                    self._ctx(inp),
-                    inp.workflow_id,
-                    inp.manifest_hash,
-                    inp.correlation_id,
-                    self.storage,
-                )
-                session.commit()
-            except ApiError as error:
-                session.rollback()
-                raise refused(error) from None
+        def business(session: Session) -> None:
+            self.freezer.freeze(
+                session,
+                self._ctx(inp),
+                inp.workflow_id,
+                inp.manifest_hash,
+                inp.correlation_id,
+                self.storage,
+            )
+            session.commit()
+
+        try:
+            self._run(inp, f"commit_freeze:{inp.workflow_id}"[:200], [inp.manifest_hash], business)
+        except ApiError as error:
+            raise refused(error) from None
         return IdResult(id=inp.workflow_id)
 
     def register(self, inp: WorkflowCommitInput) -> IdResult:
-        with self.sessions() as session:
-            ctx = self._ctx(inp)
-            address: str | None = None
-            try:
-                address = self._container_address(session, ctx, inp)
-                entry = registry.register(
-                    session,
-                    ctx,
-                    inp.workflow_id,
-                    self.bifrost(),
-                    kind=RegistryKind.STAGING,
-                    owner=inp.actor_id,
-                    address=address,
-                )
-                service.record_committed(
-                    session, ctx, inp.workflow_id, inp, entry.registry_name, entry.image_digest
-                )
-                session.commit()
-            except RegistryUnavailable:
-                session.rollback()
-                raise  # Bifrost is down or refused the token: retried with backoff
-            except ApiError as error:
-                session.rollback()
-                if address is not None:
-                    self._abandon(session, ctx, inp, error)
-                raise refused(error) from None
+        ctx = self._ctx(inp)
+        with self.sessions() as session:  # read-only: the container's current address, if any
+            address = self._container_address(session, ctx, inp)
+
+        def business(session: Session) -> None:
+            entry = registry.register(
+                session,
+                ctx,
+                inp.workflow_id,
+                self.bifrost(),
+                kind=RegistryKind.STAGING,
+                owner=inp.actor_id,
+                address=address,
+            )
+            service.record_committed(
+                session, ctx, inp.workflow_id, inp, entry.registry_name, entry.image_digest
+            )
+            session.commit()
+
+        try:
+            self._run(inp, f"commit_register:{inp.workflow_id}"[:200], [], business)
+        except RegistryUnavailable:
+            raise  # Bifrost is down or refused the token: retried with backoff
+        except ApiError as error:
+            if address is not None:
+                self._abandon(inp, error)
+            raise refused(error) from None
         return IdResult(id=inp.workflow_id)
 
     @staticmethod
@@ -173,14 +195,16 @@ class CommitSteps:
             return None
         return found.started.endpoint.rstrip("/") + "/mcp"
 
-    def _abandon(
-        self, session: Session, ctx: TenantContext, inp: WorkflowCommitInput, error: ApiError
-    ) -> None:
+    def _abandon(self, inp: WorkflowCommitInput, error: ApiError) -> None:
         """The registry refused a server that was started for it: stop it, record it FAILED (the
         freeze stays, ADR 0039). Never hides the refusal if this itself fails."""
-        try:
-            request = service.staging_request(session, ctx, inp.workflow_id, inp.actor_id)
-            why = f"{error.title}: {error.detail or ''}"[:250]
+        ctx = self._ctx(inp)
+        why = f"{error.title}: {error.detail or ''}"[:250]
+
+        def business(session: Session) -> None:
+            request = service.staging_request(
+                session, ctx, inp.workflow_id, inp.actor_id, run_id=inp.run_id
+            )
             self.runtime.abandon(request, why)
             service.record_staging(
                 session,
@@ -190,19 +214,30 @@ class CommitSteps:
                 StagingStartResult(status=StagingStartStatus.FAILED, detail=why),
             )
             session.commit()
+
+        try:
+            self._run(inp, f"commit_abandon:{inp.workflow_id}"[:200], [why], business)
         except Exception:  # the refusal below is what the FDE must see
             logging.getLogger(__name__).warning("commit: could not stop the refused Staging start")
 
     def start_staging(self, inp: WorkflowCommitInput) -> WorkflowCommitResult:
-        with self.sessions() as session:
-            ctx = self._ctx(inp)
-            try:
-                request = service.staging_request(session, ctx, inp.workflow_id, inp.actor_id)
-            except ApiError as error:
-                raise refused(error) from None
-            result = self.runtime.start(request)
+        ctx = self._ctx(inp)
+        try:
+            with self.sessions() as session:  # read-only: what the runtime is asked to start
+                request = service.staging_request(
+                    session, ctx, inp.workflow_id, inp.actor_id, run_id=inp.run_id
+                )
+        except ApiError as error:
+            raise refused(error) from None
+        result = self.runtime.start(request)
+
+        def business(session: Session) -> None:
             service.record_staging(session, ctx, inp.workflow_id, inp, result)
             session.commit()
+
+        self._run(
+            inp, f"commit_start_staging:{inp.workflow_id}"[:200], [result.status.value], business
+        )
         if result.status is StagingStartStatus.FAILED:
             raise ApplicationError(
                 f"the Staging runtime could not start it: {result.detail or 'no reason given'}",

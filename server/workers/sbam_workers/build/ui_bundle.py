@@ -43,7 +43,7 @@ from sbam_workers.build.codegen.store import (
 from sbam_workers.build.workflow_server import package_name, tool_names
 
 TEMPLATE_NAME: Final = "workflow-ui"
-TEMPLATE_VERSION: Final = "1.0.0"
+TEMPLATE_VERSION: Final = "1.0.1"
 BUNDLE_VERSION: Final = "1.0.0"  # MAJOR.0.PATCH of the bundle entry in the manifest
 SPEC_FILE: Final = "template.yaml"
 INDEX_TEMPLATE: Final = "index.html.j2"

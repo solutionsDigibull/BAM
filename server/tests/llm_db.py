@@ -20,6 +20,7 @@ from sbam_api.llm.models import (
 from sbam_api.llm.repository import LlmCallRepository
 from sbam_api.token_budget.models import ProjectTokenCapsRow
 from sbam_workers.llm.client import LlmClient
+from sbam_workers.llm.finance_gateway import FinanceGateway
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.llm.store import LlmScope, SqlCallStore
 from sbam_workers.llm.trace import LangfuseTracer
@@ -113,6 +114,7 @@ def make_client(
     registry: PromptRegistry | None = None,
     sessions: sessionmaker[Session] | None = None,
     tracer: Callable[[WorkerSettings], LangfuseTracer] | None = None,
+    finance_gateway: "FinanceGateway[str] | None" = None,
     **over: Any,
 ) -> tuple[LlmClient, sessionmaker[Session]]:
     sessions = sessions or llm_sessions()
@@ -123,6 +125,7 @@ def make_client(
         SqlCallStore(sessions),
         tracer(conf) if tracer else LangfuseTracer(conf),
         bifrost.client,
+        finance_gateway,
     )
     return client, sessions
 

@@ -21,6 +21,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from typing import Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -52,6 +53,7 @@ from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
+from sbam_api.db.repository import TenantContext
 from sbam_api.ingest.repository import DocumentVersionRepository
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
@@ -133,15 +135,9 @@ class PipelineNotWaiting(ApiError):  # noqa: N818 - name from the E7.1 / E10.1 s
         )
 
 
-async def start_pipeline(
-    client: Client,
-    sessions: sessionmaker[Session],
-    pipeline_input: PipelineInput,
-    *,
-    with_search_attributes: bool = True,
-) -> Run:
+def pipeline_spec(pipeline_input: PipelineInput) -> StartSpec:
     resume = pipeline_input.resume
-    spec = StartSpec(
+    return StartSpec(
         workflow=PROJECT_PIPELINE,
         workflow_id=pipeline_workflow_id(pipeline_input.project_id),
         queue=PIPELINE_QUEUE,
@@ -150,10 +146,19 @@ async def start_pipeline(
         stage=(resume.stage if resume is not None else PipelineStage.INGEST).value,
         input=pipeline_input,
     )
+
+
+async def start_pipeline(
+    client: Client,
+    sessions: sessionmaker[Session],
+    pipeline_input: PipelineInput,
+    *,
+    with_search_attributes: bool = True,
+) -> Run:
     return await start_run(
         client,
         sessions,
-        spec,
+        pipeline_spec(pipeline_input),
         with_search_attributes=with_search_attributes,
         conflict=WorkflowIDConflictPolicy.FAIL,
     )
@@ -293,7 +298,13 @@ def _check_startable(
     return project, documents, _resume(session, user, project_id, state)
 
 
-def _resume(session: Session, user: CurrentUser, project_id: UUID, state: P) -> ResumeState | None:
+class _ProjectContext(Protocol):
+    def context(self, project_id: UUID | None = None) -> TenantContext: ...
+
+
+def _resume(
+    session: Session, user: _ProjectContext, project_id: UUID, state: P
+) -> ResumeState | None:
     """A knowledge retry (#674) continues where the pipeline stopped, the way a SOW regeneration
     does: with a READY knowledge version (e.g. from a Rebuild) at OKF, whose `build_okf_bundle`
     returns a READY version as it is and then moves the project on to the SOW; else at KNOWLEDGE,
@@ -331,11 +342,25 @@ def _resume_generate(
     )
 
 
+class PendingRun(BaseModel):
+    """A run committed BEFORE its execution exists (commit-first start): the id is server-generated
+    and shared with the workflow input, the workflow id is the deterministic per-project one."""
+
+    id: UUID
+    temporal_workflow_id: str
+
+
+def start_processing_key(run_id: UUID) -> str:
+    """The key of the START transition: the pre-known run id, shared with the workflow's own
+    copy."""
+    return f"{run_id}:{MachineName.PROJECT_PIPELINE.value}:start_processing:0"
+
+
 def _commit_start(
     session: Session,
     user: CurrentUser,
     project: Project,
-    run: Run,
+    run: Run | PendingRun,
     key: str | None,
     correlation_id: str,
 ) -> None:
@@ -358,7 +383,7 @@ def _commit_start(
                 # nothing, also when this one is a `retry` out of INGESTION_FAILED. A run that
                 # resumes after ingestion (#674) never sends it, so its retry gets a key of its own.
                 idempotency_key=(
-                    f"{run.temporal_run_id}:{MachineName.PROJECT_PIPELINE.value}:start_processing:0"
+                    start_processing_key(run.id)
                     if P(before) is not P.KNOWLEDGE_FAILED
                     else f"{run.id}:retry"
                 ),

@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Objective #3: the first REAL business mutation through JoinedCustomerCommand on actual restricted
 tenant COMMAND logins, real central authority, real admission/lease rows (no synthetic authority).
 
@@ -29,7 +29,7 @@ from sbam_api.projects.joined import create_via_runtime
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_contracts.projects import ProjectCreate
 from test_auth import ISSUER
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     ADMIN_A,
     TENANT_A,
     World,
@@ -707,8 +707,7 @@ def test_j13_invite_and_user_update_through_joined_command(world: World) -> None
             assert root.execute("SELECT status FROM sbam.users WHERE id=%s", (uid,)).fetchone() == (
                 "DEACTIVATED",
             )
-        # a runtime whose boundary refuses cannot invite, and the provider account made for it is
-        # compensated away (nothing ran, so nothing can have committed)
+        # a runtime whose boundary refuses cannot invite, and NO provider account is made (authorize, then effect)
         app.state.joined_commands = JoinedCommandRuntime(
             _sessions(world), ISSUER, RejectingBoundary(), FENCE
         )
@@ -722,7 +721,8 @@ def test_j13_invite_and_user_update_through_joined_command(world: World) -> None
             headers={"Idempotency-Key": "key-j13-0004"},
         )
         assert denied.status_code == 401
-        assert len(fake.invited) == before + 1 and fake.deleted == [fake.invited[-1]]
+        # authorization runs FIRST now: a refused boundary stops the invite before any provider call
+        assert len(fake.invited) == before and fake.deleted == []
     finally:
         app.state.joined_commands = None
         app.state.auth.users = original_users

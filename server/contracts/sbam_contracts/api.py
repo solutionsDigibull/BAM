@@ -33,6 +33,7 @@ class ErrorCode(StrEnum):
     RESOURCE_LOCKED = "RESOURCE_LOCKED"
     RATE_LIMITED = "RATE_LIMITED"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
+    FEATURE_UNAVAILABLE = "FEATURE_UNAVAILABLE"
     INTERNAL_ERROR = "INTERNAL_ERROR"
     # Conventions
     IDEMPOTENCY_KEY_REUSED = "IDEMPOTENCY_KEY_REUSED"
@@ -47,6 +48,7 @@ class ErrorCode(StrEnum):
     IDP_UNAVAILABLE = "IDP_UNAVAILABLE"
     LAST_ADMIN = "LAST_ADMIN"
     USER_EXISTS = "USER_EXISTS"
+    EMAIL_DOMAIN_NOT_ALLOWED = "EMAIL_DOMAIN_NOT_ALLOWED"  # 422: the tenant's email-domain policy
     # Projects and masters
     DUPLICATE_NAME = "DUPLICATE_NAME"
     PROJECT_ARCHIVED = "PROJECT_ARCHIVED"
@@ -91,6 +93,7 @@ class ErrorCode(StrEnum):
     SOW_VERSION_CONFLICT = "SOW_VERSION_CONFLICT"
     SOW_GENERATING = "SOW_GENERATING"  # a SOW generation is already running
     EXPORT_TIMEOUT = "EXPORT_TIMEOUT"  # the renderer did not finish in time; retry
+    CLARIFY_TIMEOUT = "CLARIFY_TIMEOUT"  # the clarification questions are not ready yet; retry
     NO_APPROVED_SOW = "NO_APPROVED_SOW"
     NOT_IN_REVIEW = "NOT_IN_REVIEW"
     # Pipeline and orchestration

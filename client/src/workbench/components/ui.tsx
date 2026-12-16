@@ -349,7 +349,7 @@ export function AutomatedIcon() {
 }
 
 export function AutoChip({ className = '' }: { className?: string }) {
-  return <Tip text="Automated"><span className={`auto-chip ${className}`} tabIndex={0} aria-label="Automated"><AutomatedIcon /></span></Tip>
+  return <Tip text="Automated"><span className={`auto-chip ${className}`} role="img" tabIndex={0} aria-label="Automated"><AutomatedIcon /></span></Tip>
 }
 
 /** A step gated on a person (`mode: 'hitl'` in trackerConfig): Lucide person-outline chip, "Human gate" on hover/focus. */
@@ -358,7 +358,7 @@ export function HumanIcon() {
 }
 
 export function HitlChip({ className = '' }: { className?: string }) {
-  return <Tip text="Human gate"><span className={`auto-chip hitl-chip ${className}`} tabIndex={0} aria-label="Human gate"><HumanIcon /></span></Tip>
+  return <Tip text="Human gate"><span className={`auto-chip hitl-chip ${className}`} role="img" tabIndex={0} aria-label="Human gate"><HumanIcon /></span></Tip>
 }
 
 // A gate button: when disabled it says why, right next to it. With `tip`, it also explains itself on hover/focus.

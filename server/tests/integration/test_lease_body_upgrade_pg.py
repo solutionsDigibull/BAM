@@ -24,14 +24,14 @@ from .test_central_identity_security_pg import (
     _stack_up as _stack_up,  # owned PG, not the compose stack
 )
 from .test_guarded_session_mutations_pg import _base_database as _base_database
-from .test_guarded_session_mutations_pg import database as _guarded_database  # noqa: F401
+from .test_guarded_session_mutations_pg import database as _guarded_database
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture(scope="module")
 def owner_engine(
-    _guarded_database: tuple[Engine, Engine, Any],  # noqa: F811
+    _guarded_database: tuple[Engine, Engine, Any],
 ) -> Iterator[Engine]:
     owner, _probe, _tables = _guarded_database
     yield owner

@@ -10,13 +10,19 @@ from datetime import datetime
 
 from sbam_contracts.runs import RunState, SubjectType
 from sqlalchemy import (
+    BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
+    Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
+    text,  # noqa: TID251 - constant partial-index DDL fragments, not a query
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -68,6 +74,9 @@ class JobRunGrant(ProjectOwned, Base):
     __table_args__ = (
         scope_key(),
         UniqueConstraint("tenant_id", "temporal_workflow_id", "temporal_run_id"),
+        UniqueConstraint(
+            "tenant_id", "id", name="uq_job_run_grants_tenant_id_id"
+        ),  # composite FK target (lineage)
         CheckConstraint(
             "authority_class IN ('TENANT_DURABLE','USER_ATTRIBUTED','SESSION_BOUND')",
             name="authority_class_valid",
@@ -90,8 +99,19 @@ class JobRunGrant(ProjectOwned, Base):
             name="revoke_reason_valid",
         ),
         CheckConstraint("revision >= 1", name="revision_positive"),
+        CheckConstraint(
+            "(recovery_generation IS NULL) = (deployment_id IS NULL) AND "
+            "(recovery_generation IS NULL OR recovery_generation >= 0)",
+            name="recovery_pair",
+        ),
+        CheckConstraint(
+            "authority_class <> 'SESSION_BOUND' OR project_id IS NOT NULL",
+            name="session_bound_has_project",
+        ),
     )
 
+    # NULL = a tenant-scope run (TENANT_DURABLE / USER_ATTRIBUTED only; migration 0110).
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True, nullable=True)  # type: ignore[assignment]
     temporal_workflow_id: Mapped[str] = mapped_column(String(200))
     temporal_run_id: Mapped[str] = mapped_column(String(64))
     authority_class: Mapped[str] = mapped_column(String(16))
@@ -104,6 +124,10 @@ class JobRunGrant(ProjectOwned, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoke_reason: Mapped[str | None] = mapped_column(String(24))
     revision: Mapped[int] = mapped_column(Integer, default=1)
+    # The recovery permit stamped at mint (RF1/RF2); NULL = minted before the fence: capture
+    # refuses it.
+    recovery_generation: Mapped[int | None] = mapped_column(BigInteger)
+    deployment_id: Mapped[str | None] = mapped_column(Text)
 
 
 class JobOperation(TenantOwned, Base):
@@ -128,3 +152,97 @@ class JobOperation(TenantOwned, Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     outcome: Mapped[str] = mapped_column(String(8))
     reason: Mapped[str] = mapped_column(String(64))
+
+
+class JobSpawnPolicy(Base):
+    """`job_spawn_policy`: which parent scope may spawn which child scope (platform catalog,
+    routine-read only)."""
+
+    __tablename__ = "job_spawn_policy"
+    __table_args__ = (
+        # `~` is PostgreSQL-only: the SQLite test fixtures build metadata with create_all (the
+        # migration enforces it).
+        CheckConstraint(
+            "parent_scope ~ '^[a-z][a-z_]{0,47}$' AND child_scope ~ '^[a-z][a-z_]{0,47}$'",
+            name="scope_shape",
+        ).ddl_if(dialect="postgresql"),
+    )
+
+    parent_scope: Mapped[str] = mapped_column(String(48), primary_key=True)
+    child_scope: Mapped[str] = mapped_column(String(48), primary_key=True)
+
+
+class JobRunLineage(TenantOwned, Base):
+    """`job_run_lineage`: the run tree of one grant (ROOT/BOUND rows by run id, INTENT rows by
+    workflow id). Written ONLY by the reviewed `bam_auth` routines; a descendant acts under its
+    grant only if BOUND here.
+    """
+
+    __tablename__ = "job_run_lineage"
+    __table_args__ = (
+        CheckConstraint("state IN ('INTENT','BOUND')", name="state_valid"),
+        CheckConstraint("(state = 'BOUND') = (run_id IS NOT NULL)", name="run_iff_bound"),
+        CheckConstraint(
+            "(state = 'INTENT') = (expected_run_id IS NOT NULL)", name="intent_expects_run"
+        ),
+        CheckConstraint(
+            "state <> 'INTENT' OR (parent_workflow_id IS NOT NULL AND parent_run_id IS NOT NULL)",
+            name="intent_has_parent",
+        ),
+        CheckConstraint(
+            "(parent_workflow_id IS NULL) = (parent_run_id IS NULL)", name="parent_pair"
+        ),
+        CheckConstraint("operation_scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape").ddl_if(
+            dialect="postgresql"
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "grant_id"],
+            [f"{SCHEMA}.job_run_grants.tenant_id", f"{SCHEMA}.job_run_grants.id"],
+            name="fk_job_run_lineage_tenant_grant",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_job_run_lineage_grant_id", "tenant_id", "grant_id"),
+        Index(
+            "uq_job_run_lineage_run",
+            "tenant_id",
+            "workflow_id",
+            "run_id",
+            unique=True,
+            postgresql_where=text("run_id IS NOT NULL"),
+            sqlite_where=text("run_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_job_run_lineage_intent",
+            "tenant_id",
+            "workflow_id",
+            unique=True,
+            postgresql_where=text("state = 'INTENT'"),
+            sqlite_where=text("state = 'INTENT'"),
+        ),
+    )
+
+    grant_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    workflow_id: Mapped[str] = mapped_column(String(200))
+    run_id: Mapped[str | None] = mapped_column(String(64))
+    expected_run_id: Mapped[str | None] = mapped_column(String(64))
+    parent_workflow_id: Mapped[str | None] = mapped_column(String(200))
+    parent_run_id: Mapped[str | None] = mapped_column(String(64))
+    operation_scope: Mapped[str] = mapped_column(String(48))
+    state: Mapped[str] = mapped_column(String(8))
+
+
+class JobSystemScope(Base):
+    """`job_system_scopes`: the system workloads that may self-start a TENANT_DURABLE run
+    (migration-seeded, routine-read only)."""
+
+    __tablename__ = "job_system_scopes"
+    __table_args__ = (
+        CheckConstraint("scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape").ddl_if(
+            dialect="postgresql"
+        ),
+        CheckConstraint("max_seconds BETWEEN 60 AND 86400", name="max_seconds"),
+    )
+
+    scope: Mapped[str] = mapped_column(String(48), primary_key=True)
+    max_seconds: Mapped[int] = mapped_column(Integer)
+    project_required: Mapped[bool] = mapped_column(Boolean)

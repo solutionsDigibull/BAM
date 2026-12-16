@@ -60,6 +60,7 @@ class IsatvonRegenerate:
             payload,
             entity_type="macro_skill",
             entity_id=self.inp.macro_skill_id,
+            run_id=self.inp.run_id,
         )
 
     async def _mirror(self, state: RunState, stage: str, error: str | None) -> None:

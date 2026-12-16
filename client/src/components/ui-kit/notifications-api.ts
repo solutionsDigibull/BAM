@@ -3,7 +3,7 @@
 import type { Notification, NotificationType } from "@/contracts";
 
 export const notificationsPath = () => "notifications";
-export const readPath = (id: string) => `notifications/${id}/read`;
+export const readPath = (id: string) => `notifications/${encodeURIComponent(id)}/read`;
 export const readAllPath = () => "notifications/read-all";
 
 /** While a session is active the inbox polls every 3-5s (issue E10.5); paused when the tab is hidden. */
@@ -44,13 +44,14 @@ export const typeLabel = (type: NotificationType): string => TYPE_LABEL[type] ??
 export function safeLink(link: string | null): string | null {
   if (!link) return null;
   if (!link.startsWith("/projects/")) return null;
-  if (link.startsWith("//")) return null;
+  if (/[\\\s\p{Cc}]/u.test(link)) return null;
   try {
     // A relative path parses against any base; if the parsed origin differs, it wasn't relative.
     const parsed = new URL(link, "http://internal.invalid");
-    if (parsed.origin !== "http://internal.invalid") return null;
+    if (parsed.origin !== "http://internal.invalid" || !parsed.pathname.startsWith("/projects/"))
+      return null;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return null;
   }
-  return link;
 }

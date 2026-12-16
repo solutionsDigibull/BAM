@@ -76,6 +76,10 @@ class StagingStartRequest(_Strict):
         default_factory=list, max_length=200
     )
     requested_by: Annotated[str, Field(min_length=1, max_length=255)]
+    # The calling workflow's server-minted run id (the key of its job run grant). NOT an authority:
+    # the activity names its own workflow from Temporal and the database judges (workflow, run)
+    # against the grant tree on every call. Absent under routing => refused (fail closed).
+    run_id: uuid.UUID | None = None
 
 
 class StagingStartResult(_Strict):

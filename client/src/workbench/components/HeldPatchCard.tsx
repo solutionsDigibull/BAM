@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useFeatureGate } from '@/hooks/use-feature-gate'
 import type { HeldPatch } from '@/contracts'
 import {
   decideHeldPatch, type Decision, ifMatchOf, isForbidden, MAX_DECISION_REASON, newDecisionKey, OP_LABEL, pathLabel, problemText, reasonProblem,
@@ -17,12 +18,16 @@ import './heldPatch.css'
 const ACCEPT_HELP = "The patch is applied to the Sub-Skill's ISATVON and the build starts again from it. The change is recorded."
 const REJECT_HELP = 'The approved ISATVON stays as it is and the build starts again from it. Your reason is recorded.'
 
-function Decide({ workflowId, held, decision, onClose }: { workflowId: string; held: HeldPatch; decision: Decision | undefined; onClose: (sent?: string) => void }) {
+function Decide({ workflowId, held, decision, onClose, gated }: { workflowId: string; held: HeldPatch; decision: Decision | undefined; onClose: (sent?: string) => void; gated: boolean }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const key = useRef(newDecisionKey())
-  const problem = decision ? reasonProblem(decision, reason) : undefined
+  const problem = gated
+    ? 'This decision is not available in this deployment'
+    : decision
+      ? reasonProblem(decision, reason)
+      : undefined
   const close = (sent?: string) => { setReason(''); setError(undefined); setBusy(false); key.current = newDecisionKey(); onClose(sent) }
   const send = async () => {
     if (!decision || problem) return
@@ -41,6 +46,7 @@ function Decide({ workflowId, held, decision, onClose }: { workflowId: string; h
     <Dialog open={!!decision} title={accept ? 'Accept the ISATVON patch?' : 'Reject the ISATVON patch?'} onClose={() => close()} footer={<>
       <button className="btn btn-secondary" onClick={() => close()}>Cancel</button>
       <button className="btn btn-primary" aria-disabled={!!problem || busy || undefined} onClick={() => void send()}>{busy ? 'Sending...' : accept ? 'Accept' : 'Reject'}</button></>}>
+      {gated && <Banner tone="err" icon="alert">This decision is not available in this deployment</Banner>}
       <p className="muted xs">{accept ? ACCEPT_HELP : REJECT_HELP}</p>
       <label className="xs muted" htmlFor="hp-reason">Reason{accept ? ' (optional)' : ''}</label>
       <textarea id="hp-reason" className="hp-reason" rows={3} maxLength={MAX_DECISION_REASON} value={reason} onChange={e => setReason(e.target.value)} disabled={busy} />
@@ -52,7 +58,7 @@ function Decide({ workflowId, held, decision, onClose }: { workflowId: string; h
 
 const shortHash = (h: string): string => h.replace(/^sha256:/, '').slice(0, 12)
 
-function Patch({ held, onDecide }: { held: HeldPatch; onDecide: (d: Decision) => void }) {
+function Patch({ held, onDecide, gated }: { held: HeldPatch; onDecide: (d: Decision) => void; gated: boolean }) {
   return (
     <section className="hp-card" aria-label="Held ISATVON patch">
       <header className="hp-head">
@@ -79,10 +85,14 @@ function Patch({ held, onDecide }: { held: HeldPatch; onDecide: (d: Decision) =>
         <div><dt>Approved definition</dt><dd><Copy value={held.isatvon_sha256_before} display={shortHash(held.isatvon_sha256_before)} label="approved definition hash" /></dd></div>
         <div><dt>With the patch</dt><dd><Copy value={held.isatvon_sha256_after} display={shortHash(held.isatvon_sha256_after)} label="patched definition hash" /></dd></div>
       </dl>
-      <div className="hp-actions">
-        <button type="button" className="btn btn-primary sm" onClick={() => onDecide('accept')}><Icon name="check" size={12} />Accept the patch</button>
-        <button type="button" className="btn btn-secondary sm" onClick={() => onDecide('reject')}><Icon name="x" size={12} />Reject it</button>
-      </div>
+      {gated ? (
+        <p className="muted xs">Accepting or rejecting a patch is not available in this deployment.</p>
+      ) : (
+        <div className="hp-actions">
+          <button type="button" className="btn btn-primary sm" onClick={() => onDecide('accept')}><Icon name="check" size={12} />Accept the patch</button>
+          <button type="button" className="btn btn-secondary sm" onClick={() => onDecide('reject')}><Icon name="x" size={12} />Reject it</button>
+        </div>
+      )}
     </section>
   )
 }
@@ -91,6 +101,7 @@ function Patch({ held, onDecide }: { held: HeldPatch; onDecide: (d: Decision) =>
 export function HeldPatchCard({ workflowId, subId, name }: { workflowId: string; subId: string; name: string }) {
   const { held, loaded, error, isLoading, refetch } = useHeldPatch(workflowId, subId)
   const qc = useQueryClient()
+  const gate = useFeatureGate('build')
   const [deciding, setDeciding] = useState<Decision>()
   const [sent, setSent] = useState<string>()
   if (error) return isForbidden(error) ? <ErrorState title="You can't see this patch">Your account is not assigned to this project, or the workflow does not exist.</ErrorState>
@@ -100,8 +111,14 @@ export function HeldPatchCard({ workflowId, subId, name }: { workflowId: string;
   if (!held) return <p className="muted xs">No ISATVON patch is waiting for {name}. Retry starts the build again.</p>
   return (
     <>
-      <Patch held={held} onDecide={setDeciding} />
-      <Decide workflowId={workflowId} held={held} decision={deciding} onClose={m => { setDeciding(undefined); if (m) { setSent(m); void qc.invalidateQueries() } }} />
+      <Patch held={held} onDecide={setDeciding} gated={gate.disabled} />
+      <Decide
+        workflowId={workflowId}
+        held={held}
+        decision={deciding}
+        gated={gate.disabled}
+        onClose={m => { setDeciding(undefined); if (m) { setSent(m); void qc.invalidateQueries() } }}
+      />
     </>
   )
 }

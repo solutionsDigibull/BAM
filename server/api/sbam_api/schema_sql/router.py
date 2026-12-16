@@ -14,11 +14,12 @@ from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from sbam_contracts.schema_sql import SchemaSqlSourcePut, WorkflowSchemaSql
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
@@ -62,7 +63,16 @@ def set_schema_sql_source(
     user: Annotated[CurrentUser, Depends(fde)],
     session: Db,
     storage: Storage,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> WorkflowSchemaSql:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.schema_sql import joined  # lazy: import cycle
+
+        return joined.set_source_via_runtime(
+            runtime, storage, user, project_id, workflow_id, body, idempotency_key
+        )
     out = service.set_source(session, storage, user, project_id, workflow_id, body)
     session.commit()
     return out

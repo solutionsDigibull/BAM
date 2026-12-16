@@ -188,3 +188,40 @@ def test_esmtp5_t16_a_refused_message_is_dead_and_audited_through_the_activity(
     assert row.state == OutboxState.DEAD and row.last_error == "permanent:rejected:550"
     [audit] = audits(db)
     assert audit.action == "EMAIL_FAILED" and TOKEN not in str(audit.after)
+
+
+APPROVAL_CODE = "482913"
+APPROVAL_CONTEXT = {  # exactly what identity/approval_mail.py queues
+    "code": APPROVAL_CODE,
+    "target_email": "new.admin@example.test",
+    "tenant_name": "Acme",
+    "expires_at": "2026-12-12 12:00 UTC",
+}
+
+
+def test_esmtp5_t17_the_approval_code_mail_is_sent_not_dead_and_the_code_is_forgotten(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from sbam_contracts.email_outbox import EmailKind
+
+    db, transport = sessions(), FakeTransport()
+    _arm(monkeypatch, transport, db)
+    outbox_id = add(
+        db,
+        kind=EmailKind.ACCOUNT_APPROVAL.value,
+        template="account_approval",
+        subject="Your SBAM approval code",
+        context=dict(APPROVAL_CONTEXT),
+        rendered_body=None,
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        result = relay.relay_email_outbox()
+
+    assert (result.sent, result.retried, result.dead, result.skipped) == (1, 0, 0, None)
+    [sent] = transport.sent
+    assert APPROVAL_CODE in sent["text"] and APPROVAL_CODE in (sent["html"] or "")
+    assert "new.admin@example.test" in sent["text"] and "Acme" in sent["text"]
+    row = row_of(db, outbox_id)
+    assert row.state == OutboxState.SENT and sql_null(db, outbox_id, "context")
+    assert APPROVAL_CODE not in caplog.text

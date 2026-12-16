@@ -30,7 +30,7 @@ from sqlalchemy import select
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 from test_codegen_assemble import stage_input
-from test_e12_2_ast_gate_stage import assembled, db, results, template  # noqa: F401
+from test_e12_2_ast_gate_stage import assembled, db, results, template
 
 CLEAN = 'import json\n\n\ndef action(value: str) -> str:\n    return json.dumps({"value": value})\n'
 
@@ -200,7 +200,7 @@ def run_stage(stage: StaticGate, inp: BuildStageInput) -> uuid.UUID:
 
 
 def test_e12_4_stage_records_five_verdicts_on_the_bundle_and_is_idempotent(
-    template: Any,  # noqa: F811
+    template: Any,
     tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -217,7 +217,7 @@ def test_e12_4_stage_records_five_verdicts_on_the_bundle_and_is_idempotent(
 
 
 def test_e12_4_t06_eicar_fails_clamav_quarantines_the_bundle_and_alerts(
-    template: Any,  # noqa: F811
+    template: Any,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -244,7 +244,7 @@ def test_e12_4_t06_eicar_fails_clamav_quarantines_the_bundle_and_alerts(
 
 
 def test_e12_4_t07_clamd_down_is_retryable_infra_and_records_no_verdict(
-    template: Any,  # noqa: F811
+    template: Any,
     tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -260,7 +260,7 @@ def test_e12_4_t07_clamd_down_is_retryable_infra_and_records_no_verdict(
     [(timedelta(hours=50), {}), (timedelta(hours=30), {"max_signature_age": timedelta(hours=24)})],
 )
 def test_e12_4_stale_signatures_are_infra_not_a_pass(
-    template: Any,  # noqa: F811
+    template: Any,
     tmp_path: Path,
     age: timedelta,
     limit: dict[str, Any],
@@ -275,7 +275,7 @@ def test_e12_4_stale_signatures_are_infra_not_a_pass(
 
 
 def test_682_t01_a_day_old_database_still_scans(
-    template: Any,  # noqa: F811
+    template: Any,
     tmp_path: Path,
 ) -> None:
     """ClamAV publishes once a day: 30 h old is normal and within the default 48 h limit."""
@@ -287,7 +287,7 @@ def test_682_t01_a_day_old_database_still_scans(
 
 
 def test_e12_4_a_blocking_tool_finding_is_gate_failed_with_the_findings_stored(
-    template: Any,  # noqa: F811
+    template: Any,
     tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -306,7 +306,7 @@ def test_e12_4_a_blocking_tool_finding_is_gate_failed_with_the_findings_stored(
 
 
 def test_e12_4_the_real_tools_pass_the_generated_skeleton(
-    template: Any,  # noqa: F811
+    template: Any,
     tmp_path: Path,
 ) -> None:
     """The bundle the template gives for MS01.1 must satisfy the pinned configs, or every build

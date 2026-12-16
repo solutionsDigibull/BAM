@@ -411,8 +411,14 @@ def test_n02b_t08_a_key_reused_after_abandon_is_not_reused_on_its_own_retry(h: S
     def extra_row(book: Any) -> None:
         book["Rules"].append(["x"])
 
-    first = h.go(workbook(extra_row)).json()
-    retry = h.go(workbook(extra_row)).json()
+    # Reuse the exact upload bytes: saving XLSX twice can change ZIP timestamps.
+    payload = workbook(extra_row)
+    first_response = h.go(payload)
+    assert first_response.status_code == 202, first_response.text
+    first = first_response.json()
+    retry_response = h.go(payload)
+    assert retry_response.status_code == 202, retry_response.text
+    retry = retry_response.json()
     assert retry["scan_id"] == first["scan_id"] and retry["run"]["id"] == first["run"]["id"]
     assert h.runs() == 1
 

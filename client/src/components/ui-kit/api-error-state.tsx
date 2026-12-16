@@ -1,10 +1,12 @@
 "use client";
 
-import { Button, Modal, Result } from "antd";
-import { useSyncExternalStore } from "react";
+import { Button, Modal, Result, theme } from "antd";
+import { useSyncExternalStore, type CSSProperties } from "react";
+import { clearTenantScopedBrowserState } from "@/lib/tenant-workspace";
 
 import { Banner } from "./banner";
 import { ErrorPanel } from "./error-panel";
+import "./api-error-state.css";
 
 /** The part of a data-provider error this needs (see ApiError in providers/data-provider.ts). */
 export type ApiErrorLike = {
@@ -12,6 +14,7 @@ export type ApiErrorLike = {
   message?: string;
   errors?: Record<string, unknown>;
   problem?: { title?: string; detail?: string | null; code?: string };
+  authChallenge?: string;
 };
 
 export const STALE_MESSAGE =
@@ -28,7 +31,7 @@ const useIsClient = () =>
   );
 
 /**
- * One UI state per API status (E1.14). 401 never reaches here: the auth provider redirects to login.
+ * One UI state per API status (E1.14), including explicit recovery for fresh-assurance challenges.
  * 422 field errors also land on the form fields themselves (Refine useForm reads `errors`).
  */
 export function ApiErrorState({
@@ -41,6 +44,7 @@ export function ApiErrorState({
   onRetry?: () => void;
 }) {
   const isClient = useIsClient();
+  const { token } = theme.useToken();
   const { statusCode: status, problem } = error;
   const detail = problem?.detail ?? error.message;
   const reload = onReload && (
@@ -50,6 +54,46 @@ export function ApiErrorState({
   );
 
   switch (status) {
+    case 401: {
+      const fresh = error.authChallenge?.includes("insufficient_user_authentication");
+      const next =
+        typeof window === "undefined"
+          ? "/"
+          : window.location.pathname + window.location.search + window.location.hash;
+      const acr = error.authChallenge?.match(/acr_values="?([12])(?:"|\s|,|$)/)?.[1] ?? "2";
+      return (
+        <Banner
+          className="api-session-recovery"
+          style={{ "--api-session-focus": token.colorPrimary } as CSSProperties}
+          type="warning"
+          showIcon
+          message={fresh ? "Verify your sign-in" : "Your session has ended"}
+          description={
+            fresh
+              ? "This action needs a recent sign-in. Verify, then reopen the action. Unsaved entries may need to be entered again."
+              : "Sign in again to continue."
+          }
+          action={
+            <Button
+              onClick={() => {
+                try {
+                  clearTenantScopedBrowserState(window.localStorage);
+                } catch {
+                  /* storage can be blocked */
+                }
+              }}
+              href={
+                fresh
+                  ? `/api/session/verify?${new URLSearchParams({ next, acr })}`
+                  : "/api/session/end"
+              }
+            >
+              {fresh ? "Verify sign-in" : "Sign in again"}
+            </Button>
+          }
+        />
+      );
+    }
     case 404:
       return <Result status="404" title="Not found" subTitle={detail} />;
     case 409:

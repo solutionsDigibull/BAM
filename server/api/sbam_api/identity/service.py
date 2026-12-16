@@ -22,6 +22,7 @@ from typing import Any
 
 from sbam_contracts.api import ErrorCode, FieldError
 from sbam_contracts.identity import TenantStatus, UserInvite, UserPatch, UserStatus
+from sqlalchemy import text  # noqa: TID251 - one reviewed routine call, fixed SQL
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -42,6 +43,7 @@ from sbam_api.core.conventions import (
     check_if_match,
     decode_cursor,
     encode_cursor,
+    guard_privileged_grant,
     not_found,
     parse_limit,
 )
@@ -53,6 +55,7 @@ from sbam_api.core.request_session import (
     request_guard_users,
 )
 from sbam_api.core.workspace import Workspace
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity import repository
 from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.keycloak_admin import user_exists
@@ -148,7 +151,14 @@ def list_users(
     return rows, encode_cursor(position, tenant, secret)
 
 
-def invite_user(session: Session, users: UserAdmin, actor: CurrentUser, body: UserInvite) -> User:
+def invite_user(
+    session: Session,
+    users: UserAdmin,
+    actor: CurrentUser,
+    body: UserInvite,
+    *,
+    require_admin_approval: bool = False,
+) -> User:
     """Invite `body.email` into the caller's tenant.
 
     409 USER_EXISTS only when the caller's own tenant has the address (the admin can list those
@@ -160,7 +170,9 @@ def invite_user(session: Session, users: UserAdmin, actor: CurrentUser, body: Us
         raise not_found()
     if repository.email_in_tenant(session, tenant.id, body.email):
         raise user_exists()
+    email_policy.check_invite(session, actor, body.email)  # the tenant's email-domain policy (422)
     roles = sorted(map(str, body.roles))
+    guard_privileged_grant(roles, enabled=require_admin_approval)  # SF-13
     tenant_id, org_id = tenant.id, tenant.keycloak_org_id
     # Only reads so far: end that transaction, so no connection is held across Keycloak (N-02b).
     session.rollback()
@@ -182,6 +194,7 @@ def invite_user(session: Session, users: UserAdmin, actor: CurrentUser, body: Us
             )
         )
         _audit(session, actor, "USER_INVITED", row, None, {"email": body.email, "roles": roles})
+        _record_direct_invitation(session, actor, tenant_id, body.email, roles)
         session.commit()
     except Exception as exc:
         session.rollback()
@@ -192,8 +205,47 @@ def invite_user(session: Session, users: UserAdmin, actor: CurrentUser, body: Us
     return row
 
 
+DIRECT_INVITE_TTL = timedelta(days=7)
+DIRECT_TOKEN_PREFIX = (
+    "kc-direct:"  # noqa: S105 - a prefix, not a secret: never 64 hex, so never a token hash
+)
+
+
+def _record_direct_invitation(
+    session: Session, actor: CurrentUser, tenant_id: uuid.UUID, email: str, roles: list[str]
+) -> None:
+    """The durable onboarding record of a direct admin invite (Keycloak runs the account-setup
+    actions, so there is no SBAM accept link). It is an ordinary PENDING invitation with an
+    EXPLICIT non-redeemable marker instead of a token hash, an expiry, and the invitee's address;
+    first sign-in with that verified mailbox spends it (`repository.consume_direct_invitation`).
+    Written in the same transaction as the user.
+    """
+    from sbam_api.invitations.models import Invitation
+
+    session.add(
+        Invitation(
+            tenant_id=tenant_id,
+            email=email.lower(),
+            roles=roles,
+            membership=False,
+            state="PENDING",
+            token_hash=DIRECT_TOKEN_PREFIX + uuid.uuid4().hex,
+            expires_at=datetime.now(UTC) + DIRECT_INVITE_TTL,
+            resend_count=0,
+            created_by=actor.keycloak_sub,
+            row_version=1,
+        )
+    )
+    session.flush()
+
+
 def add_invited_user(
-    session: Session, actor: CurrentUser, kc_id: str, email: str, roles: list[str]
+    session: Session,
+    actor: CurrentUser,
+    kc_id: str,
+    email: str,
+    roles: list[str],
+    operation_id: str | None = None,
 ) -> User:
     """The invited user's row + audit, flushed, NO commit. IntegrityError -> USER_EXISTS."""
     try:
@@ -208,7 +260,18 @@ def add_invited_user(
                     created_by=actor.keycloak_sub,
                 )
             )
-            _audit(session, actor, "USER_INVITED", row, None, {"email": email, "roles": roles})
+            _audit(
+                session,
+                actor,
+                "USER_INVITED",
+                row,
+                None,
+                {
+                    "email": email,
+                    "roles": roles,
+                    **({"operation_id": operation_id} if operation_id else {}),
+                },
+            )
             session.flush()
     except IntegrityError:
         raise user_exists() from None
@@ -216,7 +279,11 @@ def add_invited_user(
 
 
 def _skipped_invite(
-    session: Session, actor: CurrentUser, body: UserInvite, roles: list[str]
+    session: Session,
+    actor: CurrentUser,
+    body: UserInvite,
+    roles: list[str],
+    operation_id: str | None = None,
 ) -> User:
     """The answer for an address another tenant (or an orphan Keycloak account) already holds: a
     transient row shaped like a fresh invite, never added to the session, so its id resolves to
@@ -229,7 +296,11 @@ def _skipped_invite(
         entity_type="user",
         entity_id=None,
         before=None,
-        after={"email": body.email, "roles": roles},
+        after={
+            "email": body.email,
+            "roles": roles,
+            **({"operation_id": operation_id} if operation_id else {}),
+        },
         correlation_id=correlation_id_var.get() or "unknown",
     )
     session.commit()
@@ -258,13 +329,20 @@ def update_user(
     invalidate: Callable[[str], None] | None = None,
     revoke_sessions: Callable[..., int] | None = None,
     memberships: Callable[[str], Sequence[Workspace]] | None = None,
+    require_admin_approval: bool = False,
 ) -> User:
     """`invalidate(keycloak_sub)` is called after a real role or status change commits: the caller
     drops that user's auth-state cache entries (#670). `revoke_sessions` ends every server-side
     session lease of the user in the SAME transaction as the change (M6): a demotion,
     deactivation or role change never leaves an old session able to act."""
     row, changed = apply_update_user(
-        session, actor, user_id, body, if_match, revoke_sessions=revoke_sessions
+        session,
+        actor,
+        user_id,
+        body,
+        if_match,
+        revoke_sessions=revoke_sessions,
+        require_admin_approval=require_admin_approval,
     )
     if not changed:
         return row
@@ -284,6 +362,7 @@ def apply_update_user(
     if_match: str | None,
     *,
     revoke_sessions: Callable[..., int] | None = None,
+    require_admin_approval: bool = False,
 ) -> tuple[User, bool]:
     """The user change, its audit rows and the same-transaction session revocation, NO commit."""
     repo = UserRepository(session, actor.context())
@@ -297,6 +376,9 @@ def apply_update_user(
         raise not_found()
     check_if_match(if_match, row.row_version)
     roles = sorted(map(str, body.roles)) if body.roles is not None else list(row.portal_roles)
+    guard_privileged_grant(
+        roles, row.portal_roles, enabled=require_admin_approval
+    )  # SF-13: no elevation
     status = row.status
     if body.active is False:
         status = UserStatus.DEACTIVATED.value
@@ -465,6 +547,8 @@ class SqlUserDirectory:
             ):
                 self._deny(user, "provisioning membership not active")
                 raise unauthenticated()
+            if self._routed():
+                return self._mirror_routed(session, user, tenant, row)
             created = False
             if row is None and user.via_context:  # a selected workspace never creates membership
                 self._deny(user, "membership missing")
@@ -478,13 +562,68 @@ class SqlUserDirectory:
             if row.status == UserStatus.DEACTIVATED:
                 self._deny(user, "deactivated")
                 raise unauthenticated()
-            self._refresh(session, row, user, created)
+            status = self._refresh(session, row, user, created)
+            if (
+                status != UserStatus.ACTIVE
+            ):  # R2: no authority for a subject the database has not activated
+                return frozenset()
             return frozenset(
                 row.portal_roles
             )  # what the database grants, after this request's refresh
 
+    def _routed(self) -> bool:
+        from sbam_api.db.routing import RoutedSessions
+
+        return isinstance(self.sessions(), RoutedSessions)
+
+    def _mirror_routed(
+        self, session: Session, user: CurrentUser, tenant: Tenant, row: User | None
+    ) -> frozenset[str]:
+        """Under routing the whole mirror is ONE reviewed routine (`bam_auth.mirror_login_v1`, RED
+        item B): tenant from the authenticated principal, activation gated on a verified mailbox
+        AND an eligible invitation/provisioning state in one conditional UPDATE, audit rows inside,
+        roles returned only for an ACTIVE row. Request-path row creation is REFUSED here (R4),
+        whatever `via_context` says.
+        """
+        if row is None:  # R4: membership rows are created by the provisioning/invitation commands
+            self._deny(user, "membership missing")
+            raise unauthenticated()
+        if row.tenant_id != tenant.id:  # never move a user between tenants
+            self._deny(user, "tenant mismatch")
+            raise tenant_mismatch()
+        if row.status == UserStatus.DEACTIVATED:
+            self._deny(user, "deactivated")
+            raise unauthenticated()
+        result = session.execute(  # reviewed routine call, fixed SQL, bound parameters
+            text("SELECT status, portal_roles FROM bam_auth.mirror_login_v1(:s,:e,:d,:sid,:v)"),
+            {
+                "s": user.keycloak_sub,
+                "e": user.email,
+                "d": user.display_name,
+                "sid": user.session_id,
+                "v": user.email_verified is True,
+            },
+        ).first()
+        session.commit()
+        if result is None:  # the row vanished between the read and the routine: nothing granted
+            self._deny(user, "membership missing")
+            raise unauthenticated()
+        if (
+            result.status != UserStatus.ACTIVE.value
+        ):  # R2: an INVITED row that stayed INVITED has no roles
+            return frozenset()
+        return frozenset(result.portal_roles)
+
     def _insert(self, session: Session, user: CurrentUser) -> bool:
-        """Create the row if the subject is new; True when this request created it."""
+        """Create the row if the subject is new; True when this request created it.
+
+        Self-registration from a token alone is a development/test-harness compatibility path ONLY:
+        under routing it is refused outright (fail-closed), whatever `via_context` says (RED item
+        B, R4).
+        """
+        if self._routed():
+            self._deny(user, "membership missing")
+            raise unauthenticated()
         created = repository.insert_user_if_new(
             session,
             {
@@ -504,19 +643,33 @@ class SqlUserDirectory:
             self._login(user, first=True)
         return created
 
-    def _refresh(self, session: Session, row: User, user: CurrentUser, created: bool) -> None:
+    def _refresh(self, session: Session, row: User, user: CurrentUser, created: bool) -> UserStatus:
         """Mirror the token onto the row. Each change is one conditional UPDATE (#429), so parallel
         first requests of a new session all succeed and only the one whose UPDATE changed the row
-        writes its audit event: one LOGIN per new session, one USER_EMAIL_CHANGED per change."""
+        writes its audit event: one LOGIN per new session, one USER_EMAIL_CHANGED per change.
+
+        Legacy (non-routed) twin of `bam_auth.mirror_login_v1` (RED item B): the email mirrors only
+        from a VERIFIED mailbox, and `INVITED -> ACTIVE` needs a verified mailbox equal to the
+        row's invited address AND a durable onboarding record (an unexpired PENDING or ACCEPTED
+        invitation, or an ACTIVE/COMPLETE provisioning operation), in one conditional UPDATE; a
+        PENDING invitation is spent (ACCEPTED) in the same transaction. Returns the row's status
+        AFTER this request: only an ACTIVE row is granted roles."""
         old_email = row.email
+        verified = user.email_verified is True
         mirrored = {"email": user.email, "display_name": user.display_name}
+        if (
+            not verified
+        ):  # an unverified claim never rewrites the address invitations are matched against
+            mirrored.pop("email")
         mirror = any(getattr(row, column) != value for column, value in mirrored.items())
         new_login = (
             not created and user.session_id is not None and user.session_id != row.last_session_id
         )
         invited = row.status == UserStatus.INVITED
         if not (mirror or new_login or invited):
-            return  # the usual request: nothing to write, no transaction spent
+            return UserStatus(
+                row.status
+            )  # the usual request: nothing to write, no transaction spent
         email_changed = mirror and repository.update_user_if(session, row, mirrored)
         logged_in = new_login and repository.update_user_if(
             session,
@@ -527,14 +680,42 @@ class SqlUserDirectory:
             },
             User.last_session_id.is_distinct_from(user.session_id),
         )
-        if invited:
-            repository.update_user_if(
-                session, row, {"status": UserStatus.ACTIVE.value}, User.status == UserStatus.INVITED
+        activated = False
+        if (
+            invited
+            and verified
+            and user.email
+            and email_policy.activation_allowed(
+                session, row.tenant_id, user.email
+            )  # FINAL activation
+        ):
+            activated = repository.update_user_if(
+                session,
+                row,
+                {"status": UserStatus.ACTIVE.value},
+                repository.activation_eligible(
+                    row.tenant_id, user.email, user.keycloak_sub, datetime.now(UTC)
+                ),
             )
+            if activated:  # single use: spend the invitation in the SAME transaction
+                repository.consume_direct_invitation(
+                    session, row.tenant_id, user.email, datetime.now(UTC)
+                )
         session.commit()
         if logged_in:
             self._login(user, first=False)
-        if email_changed and old_email != user.email:  # the old address stays in the audit trail
+        if activated:
+            self.audit.event(
+                actor=user.keycloak_sub,
+                tenant_id=row.tenant_id,
+                action="USER_ACTIVATED",
+                entity="user",
+                entity_id=str(row.id),
+                after={"via": "first_login", "email_verified": True},
+            )
+        if (
+            email_changed and "email" in mirrored and old_email != user.email
+        ):  # old address stays in the trail
             self.audit.event(
                 actor=user.keycloak_sub,
                 tenant_id=row.tenant_id,
@@ -544,6 +725,11 @@ class SqlUserDirectory:
                 before={"email": old_email},
                 after={"email": user.email},
             )
+        if (
+            invited and not activated
+        ):  # still INVITED (or someone else activated it): ask the database
+            session.refresh(row)
+        return UserStatus(UserStatus.ACTIVE if activated else row.status)
 
     def _login(self, user: CurrentUser, *, first: bool) -> None:
         self.audit.event(

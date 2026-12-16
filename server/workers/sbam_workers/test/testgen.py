@@ -52,6 +52,7 @@ from typing import Any, Final
 
 from openpyxl import Workbook
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope
 from sbam_api.testgen import seed_fit
 from sbam_api.testgen.models import CaseRow, DatasetRow
@@ -74,6 +75,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.client import LlmClient, LlmResult
 from sbam_workers.llm.store import LlmScope
 from sbam_workers.test import seed_check
@@ -494,7 +496,8 @@ class SqlDatasetStore:
         edited_by_fde: bool,
     ) -> uuid.UUID:
         sha = dataset_sha256(cases, files_hashes(keys), mocks_hashes(mock_keys))
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             repo = DatasetRepository(session, self._ctx(inp))
             latest = repo.latest(inp.sub_skill_id)
             if latest is not None and latest.sha256 == sha:  # a retry, or identical data
@@ -529,6 +532,22 @@ class SqlDatasetStore:
                 )
             session.commit()
             return dataset.id
+
+        if isinstance(self.sessions, RoutedSessions):  # Bar 2: the run's authority gates the write
+            if inp.run_id is None:
+                raise ApplicationError(
+                    "run identity missing", type="TestgenRefused", non_retryable=True
+                )
+            return fenced_rerun(
+                self.sessions,
+                inp.tenant_id,
+                inp.run_id,
+                f"testgen_write:{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"[:200],
+                [sha],
+                business,
+            )
+        with self.sessions() as session:
+            return business(session)
 
 
 def stage_key(inp: BuildStageInput) -> str:

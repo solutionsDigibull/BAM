@@ -205,6 +205,22 @@ export const where = (location: Record<string, unknown> | undefined): string => 
   return parts.join(", ") || "whole document";
 };
 
+/** Grounding documents the current version was built on that are now removed: approval is refused
+ *  (409 SOW_STALE) until the FDE regenerates. Null when none changed. */
+export function sourcesChangedWarning(
+  sourcesChanged: readonly string[] | null | undefined,
+): { message: string; description: string } | null {
+  const n = sourcesChanged?.length ?? 0;
+  if (!n) return null;
+  const noun = n === 1 ? "source document" : "source documents";
+  return {
+    message: `${n} ${noun} used to generate this version ${n === 1 ? "has" : "have"} been removed`,
+    description:
+      "Approval will be refused until this is resolved: regenerate the SOW from the documents " +
+      "that remain.",
+  };
+}
+
 /** DF-30: what a staged generation could not check, in the FDE's words; null when it checked it all
  *  (or the version was saved by an FDE). A warning only: approval is not blocked. */
 export function unverifiedWarning(

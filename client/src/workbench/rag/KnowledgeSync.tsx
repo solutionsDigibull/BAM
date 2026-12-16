@@ -1,6 +1,7 @@
 // Stage 2 sync screen and footers. The knowledge version, its coverage and its steps come from the backend
 // through `ragPipeline`; nothing here is sample data and the masters are read, never edited.
 import type { ReactNode } from 'react'
+import { useFeatureGate } from '../../hooks/use-feature-gate'
 import { goScreen } from '../lib/route'
 import { Copy, GateButton, Icon, Time } from '../components/ui'
 import { tips } from '../lib/actionTips'
@@ -8,6 +9,8 @@ import { COUNTS_AT_END, StillWorking } from './Elapsed'
 import { KnowledgeDiffPanel } from './KnowledgeDiffPanel'
 import { StopBuild } from './StopBuild'
 import { ragPipeline, stepStatus, useRag } from './ragPipeline'
+
+const INGESTION_UNAVAILABLE = 'Starting a knowledge build is not available in this deployment'
 
 const Foot = ({ title, line, children }: { title: string; line?: ReactNode; children?: ReactNode }) => (
   <div className="ws-foot-in" role="status" aria-live="polite">
@@ -67,9 +70,16 @@ export function SyncView() {
 
 export function SyncFooter() {
   const s = useRag(x => x)
+  const gate = useFeatureGate('ingestion')
   const graph = stepStatus(s, 'graph')
   const running = s.steps.some(x => x.status === 'running')
-  const reason = !ragPipeline.canStart() ? 'Starting a build is not available' : running ? 'The knowledge build is still running' : undefined
+  const reason = !ragPipeline.canStart()
+    ? 'Starting a build is not available'
+    : gate.disabled
+      ? INGESTION_UNAVAILABLE
+      : running
+        ? 'The knowledge build is still running'
+        : undefined
   const label = s.runId ? 'Rebuild' : 'Start'
   return (
     <Foot title="Admin masters remain unchanged" line={!s.runId ? 'No knowledge version yet' : graph === 'done' ? 'Knowledge built · graph ready' : undefined}>
@@ -85,11 +95,21 @@ export function SyncFooter() {
 /** The graph screen is automated: status only, and Retry in place of the action while a step has failed. */
 export function AutoContextFooter() {
   const s = useRag(x => x)
+  const gate = useFeatureGate('ingestion')
   const failed = s.steps.find(x => x.status === 'failed')
   const st = stepStatus(s, 'graph')
   return (
     <Foot title={failed ? `${failed.label} failed` : !s.runId ? 'No knowledge version yet' : st === 'done' ? 'Graph built' : 'Building'} line={failed ? failed.error : undefined}>
-      {failed && ragPipeline.canStart() && <GateButton icon="refresh" {...tips('2.1', 'Retry')} onClick={() => ragPipeline.retry(failed.key)}>Retry</GateButton>}
+      {failed && ragPipeline.canStart() && (
+        <GateButton
+          icon="refresh"
+          {...tips('2.1', 'Retry')}
+          reason={gate.disabled ? INGESTION_UNAVAILABLE : undefined}
+          onClick={() => ragPipeline.retry(failed.key)}
+        >
+          Retry
+        </GateButton>
+      )}
     </Foot>
   )
 }

@@ -69,8 +69,23 @@ def test_exposure_read_purpose_never_writes_and_jobs_never_write_authority() -> 
     for name, spec in all_exposures().items():
         allowed = {"SELECT", "INSERT"} if name in AUDIT_APPEND else {"SELECT"}
         assert set(spec.for_purpose(PrincipalPurpose.READ)) <= allowed, name
-    for name in ("project_members", "invitations"):
-        assert not exposure_for(name).for_purpose(PrincipalPurpose.JOB)
+    assert not exposure_for("project_members").for_purpose(PrincipalPurpose.JOB)
+    # Invariant: a JOB never writes a SESSION/CREDENTIAL authority table (leases, sessions, grants,
+    # users). The provisioning QUEUE is the single reviewed exception (ADR 0050): the executor
+    # reads accepted invitations (SELECT only) and owns its operation journal by NAMED columns.
+    # `users` changes only through the reviewed routine `bam_auth.apply_provisioning_mirror_v1`,
+    # never a JOB grant beyond the sync relay's.
+    from sbam_api.tenancy.exposure_specs import JOB_EXTRA_COLUMNS, TENANT_AUTHORITY
+
+    assert exposure_for("invitations").for_purpose(PrincipalPurpose.JOB) == ("SELECT",)
+    assert set(JOB_EXTRA_COLUMNS) == {"identity_provisioning_operations", "invitations"}
+    assert JOB_EXTRA_COLUMNS["invitations"] == ()
+    assert [p for p, _ in JOB_EXTRA_COLUMNS["identity_provisioning_operations"]] == [
+        "INSERT",
+        "UPDATE",
+    ]
+    for name in TENANT_AUTHORITY:
+        assert set(exposure_for(name).for_purpose(PrincipalPurpose.JOB)) <= {"SELECT"}, name
     # users: SELECT only at table level; the sync relay's UPDATE is two named columns (JOB_COLUMNS).
     assert exposure_for("users").for_purpose(PrincipalPurpose.JOB) == ("SELECT",)
     from sbam_api.tenancy.exposure_specs import JOB_COLUMNS
@@ -79,6 +94,18 @@ def test_exposure_read_purpose_never_writes_and_jobs_never_write_authority() -> 
         "UPDATE",
         ("idp_sync_pending_at", "idp_synced_roles", "updated_at"),
     )
+
+
+def test_private_may_only_mark_notification_intents_delivered() -> None:
+    """C4a: the PRIVATE relay's whole new grant is UPDATE of three delivery-state columns of
+    `notification_outbox`; never the intent's type, payload, audit id, tenant or creation time."""
+    from sbam_api.tenancy.exposure_specs import PRIVATE_EXTRA_COLUMNS
+
+    assert set(PRIVATE_EXTRA_COLUMNS) == {"notification_outbox"}
+    assert PRIVATE_EXTRA_COLUMNS["notification_outbox"] == (
+        ("UPDATE", ("dispatched_at", "attempts", "last_error")),
+    )
+    assert exposure_for("notification_outbox").for_purpose(PrincipalPurpose.PRIVATE) == ("SELECT",)
 
 
 def _config(tmp_path: Path, mode: int = 0o600) -> Path:

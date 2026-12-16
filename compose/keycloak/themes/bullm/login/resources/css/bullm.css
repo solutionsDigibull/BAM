@@ -312,3 +312,138 @@ body#keycloak-bg {
     display: none;
   }
 }
+
+/* ===== BuLLM components (.bl-*): the markup of every sign-in screen. They replace PatternFly's login chrome,
+   fields, buttons and alerts; pages that still use a parent template keep working through the rules above. ===== */
+.bl-shell { width: 100%; max-width: 520px; margin: 0 auto; }
+.bl-brand { margin: 0 0 clamp(8px, 1.6vh, 16px); }
+.bl-main { width: 100%; }
+.bl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.bl-title {
+  margin: clamp(8px, 3vh, 28px) 0 6px;
+  font-size: clamp(26px, 5vh, 42px);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--bl-text);
+}
+.bl-select {
+  margin-top: 8px; padding: 6px 10px; border-radius: 10px; font: inherit; font-size: 14px;
+  background: var(--bl-input); color: var(--bl-text); border: 1px solid var(--bl-border);
+}
+.bl-body { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+.bl-lead, .bl-body .instruction { margin: 0; color: var(--bl-muted); font-size: 16px; line-height: 1.5; }
+.bl-hint { margin: 4px 0 0; color: var(--bl-muted); font-size: 13px; line-height: 1.4; }
+.bl-req { color: var(--bl-err); }
+.bl-body a { color: var(--bl-link); font-weight: 700; text-decoration: none; }
+.bl-body a:hover { text-decoration: underline; }
+.bl-body a.bl-btn { text-decoration: none; }
+
+.bl-form { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.bl-field { display: flex; flex-direction: column; gap: 6px; }
+.bl-label { font-size: 14px; font-weight: 700; color: var(--bl-text); }
+.bl-input {
+  box-sizing: border-box; width: 100%;
+  min-height: clamp(44px, 6.2vh, 56px); padding: 0 18px;
+  border-radius: 12px; background: var(--bl-input); border: 1px solid var(--bl-border);
+  color: var(--bl-text); font: inherit; font-size: 16px;
+}
+.bl-input::placeholder { color: var(--bl-muted); }
+.bl-input:focus { outline: none; border-color: var(--bl-link); box-shadow: var(--bl-ring); }
+.bl-field-error .bl-input { border-color: var(--bl-err); }
+.bl-input-code { font-size: 26px; letter-spacing: 0.35em; text-align: center; font-variant-numeric: tabular-nums; }
+.bl-input-wrap { position: relative; }
+.bl-input-wrap .bl-input { padding-right: 52px; }
+.bl-input-toggle {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 48px; border: 0; background: transparent;
+  color: var(--bl-muted); cursor: pointer; border-radius: 0 12px 12px 0;
+}
+.bl-input-toggle:hover { color: var(--bl-text); }
+.bl-error-slot { min-height: 0; }
+.bl-error { margin: 0; color: var(--bl-err); font-size: 13px; font-weight: 600; }
+.bl-aside { margin: 0; font-size: 14px; }
+.bl-options { margin: 2px 0; }
+.bl-check { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--bl-text); cursor: pointer; }
+.bl-check input { width: 18px; height: 18px; accent-color: #ec6f26; }
+
+.bl-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.bl-actions-row { flex-direction: row; }
+.bl-btn {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  min-height: clamp(44px, 6.4vh, 58px); padding: 0 22px; border-radius: 12px; border: 0;
+  font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; text-align: center;
+}
+.bl-btn-block { width: 100%; }
+.bl-btn-primary {
+  color: #161008; background: linear-gradient(180deg, #ffa63a 0%, #ec6f26 100%);
+  box-shadow: 0 12px 30px rgba(236, 111, 38, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.bl-btn-primary:hover { filter: brightness(1.05); }
+.bl-btn-secondary { color: var(--bl-text); background: var(--bl-input); border: 1px solid var(--bl-border); }
+.bl-btn-secondary:hover { border-color: var(--bl-link); }
+.bl-btn-ghost { color: var(--bl-link); background: transparent; min-height: 40px; }
+.bl-btn:disabled { opacity: 0.6; cursor: progress; }
+
+.bl-alert, .bl-status {
+  display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--bl-link) 40%, transparent);
+  background: color-mix(in srgb, var(--bl-link) 10%, transparent);
+}
+.bl-alert-error, .bl-status-error { border-color: color-mix(in srgb, var(--bl-err) 45%, transparent); background: color-mix(in srgb, var(--bl-err) 10%, transparent); }
+.bl-alert-warning, .bl-status-warning { border-color: color-mix(in srgb, #f5a524 50%, transparent); background: color-mix(in srgb, #f5a524 12%, transparent); }
+.bl-alert-success, .bl-status-success { border-color: color-mix(in srgb, #2eb872 50%, transparent); background: color-mix(in srgb, #2eb872 12%, transparent); }
+.bl-alert-icon, .bl-status-icon {
+  flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%;
+  font-size: 14px; font-weight: 800; color: #fff; background: var(--bl-link);
+}
+.bl-alert-error .bl-alert-icon, .bl-status-error .bl-status-icon { background: var(--bl-err); }
+.bl-alert-warning .bl-alert-icon, .bl-status-warning .bl-status-icon { background: #d98a0b; }
+.bl-alert-success .bl-alert-icon, .bl-status-success .bl-status-icon { background: #2eb872; }
+.bl-alert-text, .bl-status-body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.45; color: var(--bl-text); }
+.bl-status-body p { margin: 0; }
+.bl-status-body .instruction { color: var(--bl-text); }
+
+.bl-identity {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px;
+  background: var(--bl-input); border: 1px solid var(--bl-border);
+}
+.bl-identity-avatar { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-weight: 800; color: #161008; background: linear-gradient(180deg, #ffa63a, #ec6f26); }
+.bl-identity-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.bl-identity-switch { font-size: 13px; }
+
+.bl-info { padding-top: 14px; border-top: 1px solid var(--bl-border); font-size: 14px; color: var(--bl-muted); }
+.bl-foot { margin-top: 20px; font-size: 13px; color: var(--bl-muted); }
+
+.bl-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.bl-step { display: flex; gap: 14px; padding: 14px; border-radius: 14px; background: var(--bl-input); border: 1px solid var(--bl-border); }
+.bl-step-no { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; font-weight: 800; font-size: 14px; color: #161008; background: linear-gradient(180deg, #ffa63a, #ec6f26); }
+.bl-step-body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.45; }
+.bl-step-body p { margin: 0 0 8px; }
+.bl-step-body p:last-child { margin-bottom: 0; }
+.bl-pills { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; }
+.bl-pills li { padding: 4px 12px; border-radius: 999px; font-size: 13px; background: color-mix(in srgb, var(--bl-link) 12%, transparent); border: 1px solid var(--bl-border); }
+.bl-facts { margin: 8px 0 0; padding-left: 18px; color: var(--bl-muted); font-size: 14px; }
+.bl-secret { display: inline-block; padding: 8px 12px; border-radius: 10px; font-size: 15px; letter-spacing: 0.08em; word-break: break-all; background: var(--bl-card); border: 1px dashed var(--bl-border); }
+.bl-qr { display: inline-block; padding: 10px; border-radius: 14px; background: #fff; }
+.bl-qr img { display: block; }
+
+.bl-choice-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.bl-choice {
+  box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px;
+  border-radius: 14px; border: 1px solid var(--bl-border); background: var(--bl-input);
+  color: var(--bl-text); font: inherit; text-align: left; cursor: pointer;
+}
+button.bl-choice:hover { border-color: var(--bl-link); }
+.bl-choice-selected { border-color: var(--bl-link); box-shadow: var(--bl-ring); }
+.bl-choice-static { cursor: default; }
+.bl-choice-icon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: var(--bl-link); background: color-mix(in srgb, var(--bl-link) 12%, transparent); }
+.bl-choice-glyph { display: grid; place-items: center; }
+.bl-choice-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bl-choice-title { font-weight: 700; font-size: 16px; }
+.bl-choice-text { color: var(--bl-muted); font-size: 13px; }
+.bl-choice-arrow { color: var(--bl-muted); font-size: 24px; }
+
+@media (max-width: 600px) {
+  .bl-actions-row { flex-direction: column; }
+  .bl-input-code { letter-spacing: 0.2em; font-size: 22px; }
+}

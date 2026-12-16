@@ -12,6 +12,7 @@ import fixture from "../../../../../../e2e/fixtures/sow-ms01.json";
 import { EMPTY_SOW, FAILED_NO_VERSION, GENERATING } from "./sow-api";
 import { readDraft, writeDraft } from "./sow-draft";
 import { SowScreen } from "./sow-screen";
+import { BrowserStateScopeProvider } from "@/providers/browser-state-scope";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -56,7 +57,12 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
-const render = () => renderWithRefine(<SowScreen projectId={ID} />);
+const render = () =>
+  renderWithRefine(
+    <BrowserStateScopeProvider scope="unit-actor">
+      <SowScreen projectId={ID} />
+    </BrowserStateScopeProvider>,
+  );
 
 describe("SOW screen states (E6.5)", () => {
   test("loading shows the skeleton while the SOW is fetched", () => {
@@ -170,7 +176,7 @@ describe("SOW screen states (E6.5)", () => {
   });
 
   test("session expiry: edits kept from before a sign-in are offered back", async () => {
-    writeDraft(ID, 1, fixture.content_tiptap);
+    writeDraft(ID, 1, fixture.content_tiptap, "unit-actor");
     fakeApi({
       [PROJECTS]: { body: { items: [P] } },
       [SOW]: overview(),
@@ -183,6 +189,36 @@ describe("SOW screen states (E6.5)", () => {
     expect(screen.getByRole("button", { name: "Restore my edits" })).toBeDefined();
     screen.getByRole("button", { name: "Discard" }).click();
     await waitFor(() => expect(screen.queryByTestId("sow-restore")).toBeNull());
-    expect(readDraft(ID)).toBeNull();
+    expect(readDraft(ID, "unit-actor")).toBeNull();
+  });
+
+  // FGU-T01/T02 [E16.3]: Regenerate is this deployment's "sow" action; it is disabled, with a reason,
+  // only when the live GET /features response lists "sow" — never otherwise.
+  test("fgu_t01 Regenerate is disabled when the backend lists sow as unavailable", async () => {
+    fakeApi({
+      [PROJECTS]: { body: { items: [P] } },
+      [SOW]: overview(),
+      [VERSIONS]: { body: { items: [summary()] } },
+      [V1]: detail(),
+      "GET /features": { body: { disabled: ["sow"] } },
+    });
+    render();
+    await screen.findByTestId("sow-screen");
+    const regenerate = await screen.findByRole("button", { name: "Regenerate" });
+    await waitFor(() => expect((regenerate as HTMLButtonElement).disabled).toBe(true));
+  });
+
+  test("fgu_t02 Regenerate stays enabled when sow is not in the disabled list", async () => {
+    fakeApi({
+      [PROJECTS]: { body: { items: [P] } },
+      [SOW]: overview(),
+      [VERSIONS]: { body: { items: [summary()] } },
+      [V1]: detail(),
+      "GET /features": { body: { disabled: ["export"] } },
+    });
+    render();
+    await screen.findByTestId("sow-screen");
+    const regenerate = await screen.findByRole("button", { name: "Regenerate" });
+    await waitFor(() => expect((regenerate as HTMLButtonElement).disabled).toBe(false));
   });
 });

@@ -1,6 +1,32 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:sbam:contracts:sow/regenerate_request:0.1.0",
+  "$defs": {
+    "ClarifyAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "answer": {
+          "title": "Answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "question",
+        "answer"
+      ],
+      "title": "ClarifyAnswer",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "properties": {
     "hint": {
@@ -15,6 +41,22 @@
       ],
       "default": null,
       "title": "Hint"
+    },
+    "answers": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/ClarifyAnswer"
+          },
+          "maxItems": 12,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Answers"
     }
   },
   "title": "SowRegenerateRequest",

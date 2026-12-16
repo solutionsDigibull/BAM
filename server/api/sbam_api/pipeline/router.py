@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from sbam_api.audit.repository import entity_history
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import not_found
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.session import app_sessions
@@ -54,6 +55,20 @@ async def start(
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
     settings: Settings = request.app.state.settings
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.pipeline import joined  # lazy: import cycle
+
+        run = await joined.start_via_runtime(
+            runtime,
+            app_sessions(request.app.state),
+            lambda: temporal_client(request),
+            user,
+            project_id,
+            idempotency_key=idempotency_key,
+            with_search_attributes=settings.temporal_search_attributes,
+        )
+        return RunAccepted(run=run)
     run = await start_project_pipeline(
         app_sessions(request.app.state),
         lambda: temporal_client(request),

@@ -55,6 +55,8 @@ def claims(world: World, role: str, **overrides: Any) -> dict[str, Any]:
         "exp": now + 300,
         "realm_access": {"roles": actor.roles},
         "tenant_id": [str(actor.tenant)],
+        # a real token names its portal client (SF-F2)
+        "azp": "sbam-admin" if set(actor.roles) & {"sbam-admin", "super-admin"} else "sbam-fde",
     }
     return {**base, **overrides}
 

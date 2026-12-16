@@ -6,6 +6,8 @@ import { fakeApi, renderWithRefine } from "../projects/test-harness";
 
 import { InviteDialog } from "./invite-dialog";
 
+vi.mock("@/app/(auth)/actions", () => ({ verifyAdminApproval: vi.fn() }));
+
 afterEach(() => vi.unstubAllGlobals());
 
 // Admin Users BUG-07 / TC-35 (#1141): the Invite dialog opens with focus in Email, an email field.

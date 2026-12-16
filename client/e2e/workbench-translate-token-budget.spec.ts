@@ -76,6 +76,8 @@ async function open(page: Page, baseURL: string, budget: (route: Route) => unkno
   await page.route(`${API}/projects/${PROJECT}/token-budget`, (r) => budget(r));
   await page.goto(`/projects/${PROJECT}/workbench#/workbench/code`);
   await page.getByRole("button", { name: "Token budget" }).click();
+  const tour = page.getByRole("button", { name: "Got it", exact: true });
+  if (await tour.isVisible()) await tour.click();
 }
 
 const shot = async (page: Page, name: string) => {
@@ -121,6 +123,7 @@ test("wg23_t02 a stopped scope offers the one raise, and the raise lifts the sto
   );
   // registered after open(): the last route wins, so it must come after the 404 catch-all
   await page.route(`${API}/projects/${PROJECT}/token-budget/raise`, (r) => {
+    expect(r.request().headers()["idempotency-key"]).toMatch(/^[a-f0-9-]{36}$/);
     sent = r.request().postDataJSON();
     raised = true;
     return json(r, scope("WORKFLOW", 2_050_000, 4_000_000, "OK", true));
@@ -133,6 +136,79 @@ test("wg23_t02 a stopped scope offers the one raise, and the raise lifts the sto
   expect(sent).toEqual({ scope: "WORKFLOW", build_id: BUILD, tokens: 4_000_000 });
   await expect(page.getByRole("form", { name: /Raise the/ })).toHaveCount(0);
   await shot(page, "budget-3-raised");
+});
+
+test("token limit entry remains usable on mobile", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open(page, baseURL!, (route) => json(route, STOPPED));
+  const form = page.getByRole("form", { name: "Raise the Workflow build limit" });
+  const input = form.getByLabel(/New limit/);
+  await input.fill("1");
+  await expect(form.getByText(/Use a whole number above/)).toHaveCount(0);
+  await input.blur();
+  await expect(form.getByText(/Use a whole number above/)).toBeVisible();
+  await input.fill("4000000");
+  await expect(form.getByText(/Use a whole number above/)).toHaveCount(0);
+  expect(
+    await input.evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
+  ).toBeGreaterThanOrEqual(16);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const selector = page.getByRole("group", { name: "Code view", exact: true });
+  expect(
+    await selector
+      .locator("button")
+      .evaluateAll(
+        (buttons) =>
+          new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size,
+      ),
+  ).toBe(1);
+  await expect
+    .poll(() =>
+      selector.evaluate((element) => {
+        const selected = element.querySelector('[aria-pressed="true"]')!.getBoundingClientRect();
+        const bounds = element.getBoundingClientRect();
+        return selected.left >= bounds.left && selected.right <= bounds.right;
+      }),
+    )
+    .toBe(true);
+  // Native buttons remain keyboard reachable while the group scrolls horizontally.
+  await selector.getByRole("button", { name: "Token budget", exact: true }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(selector.getByRole("button", { name: "Timeline", exact: true })).toBeFocused();
+  await expect
+    .poll(() =>
+      selector.evaluate((element) => {
+        const focused = element.querySelector(":focus")!.getBoundingClientRect();
+        const bounds = element.getBoundingClientRect();
+        return focused.left >= bounds.left && focused.right <= bounds.right;
+      }),
+    )
+    .toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(selector.getByRole("button", { name: "Token budget", exact: true })).toBeFocused();
+  // Remove only the development overlay for layout evidence; this is still a fixture, not a production run.
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  const footer = page.locator(".ws-foot-text strong");
+  await expect(footer).toHaveText("Stored workflow code");
+  // Overflow, not exact glyph position: the substitute sans-serif a given OS/CI resolves for the
+  // unpinned Workbench font (#972 keeps this route off next/font) sets different character widths,
+  // which made a per-rect position check flake across machines without the text ever actually clipping.
+  expect(
+    await footer.evaluate((element) => {
+      const container = element.closest(".ws-foot-text") as HTMLElement;
+      const bounds = element.closest(".ws-foot")!.getBoundingClientRect();
+      const box = container.getBoundingClientRect();
+      const fits = container.scrollWidth <= container.clientWidth + 1;
+      const noClip = container.scrollHeight <= container.clientHeight + 1;
+      const withinFooter =
+        box.left >= bounds.left &&
+        box.right <= bounds.right &&
+        box.top >= bounds.top &&
+        box.bottom <= Math.min(bounds.bottom, innerHeight);
+      return fits && noClip && withinFooter;
+    }),
+  ).toBe(true);
+  await shot(page, "budget-mobile-entry");
 });
 
 test("wg23_t03 a build that was raised once cannot be raised again", async ({ page, baseURL }) => {

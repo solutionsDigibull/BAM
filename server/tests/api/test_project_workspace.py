@@ -91,7 +91,8 @@ def test_e4_1_start_audits_the_actor_and_the_run(h: Harness) -> None:
     assert transition.actor_id == str(FDE_A1)
     assert transition.before == {"state": "IDLE", "row_version": 1}
     assert transition.after is not None and transition.after["state"] == "INGESTING"
-    key = f"{run['temporal_run_id']}:project_pipeline:start_processing:0"  # the workflow's key
+    # the pre-known SBAM run id shared with the workflow's own copy (be8509ae)
+    key = f"{run['id']}:project_pipeline:start_processing:0"
     assert transition.idempotency_key == key
 
 

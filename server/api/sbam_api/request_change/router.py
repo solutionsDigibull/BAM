@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
@@ -49,6 +50,14 @@ async def request_change(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RequestChangeAccepted:
     key = validate_idempotency_key(idempotency_key)
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.request_change import joined  # lazy: import cycle
+
+        return await joined.request_change_via_runtime(
+            runtime, app_sessions(request.app.state), lambda: temporal_client(request), user,
+            project_id, workflow_id, body, key,
+        )  # fmt: skip
     return await service.request_change(
         app_sessions(request.app.state),
         lambda: temporal_client(request),
@@ -71,6 +80,16 @@ async def request_change_new_version(
     """#872: the next PATCH version of a frozen Workflow from its QUEUED change notes; builds,
     certifies and freezes it (Commit then replaces Staging)."""
     key = validate_idempotency_key(idempotency_key)
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.request_change import joined  # lazy: import cycle
+
+        return RunAccepted(
+            run=await joined.new_version_via_runtime(
+                runtime, app_sessions(request.app.state), lambda: temporal_client(request), user,
+                project_id, workflow_id, key,
+            )
+        )  # fmt: skip
     run = await new_version.open_new_version(
         app_sessions(request.app.state),
         lambda: temporal_client(request),

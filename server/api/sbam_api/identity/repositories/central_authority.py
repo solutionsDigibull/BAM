@@ -110,6 +110,142 @@ def operator_admit(
     return Admission(row[0], row[1], row[2], row[3])
 
 
+def filetype_import(
+    session: Any,
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    key: str,
+    sha256: str,
+    label: str | None,
+    rows: list[dict[str, Any]],
+    before: dict[str, Any],
+    warnings: list[str],
+) -> int:
+    """`bam_platform.filetype_import_v1`: the platform admin-write (operator authority re-verified inside, the
+    rows + one audit + one journal row in one transaction, idempotent on `key`). Returns the rows written.
+    """
+    import json
+
+    return int(
+        session.execute(
+            text(
+                "SELECT bam_platform.filetype_import_v1(:i,:s,:sid,:k,:sha,:lbl,CAST(:rows AS jsonb),"
+                "CAST(:before AS jsonb),CAST(:warn AS jsonb))"
+            ),
+            {
+                "i": issuer,
+                "s": subject,
+                "sid": sid,
+                "k": key,
+                "sha": sha256,
+                "lbl": label,
+                "rows": json.dumps(rows),
+                "before": json.dumps(before),
+                "warn": json.dumps(warnings),
+            },
+        ).scalar_one()
+    )
+
+
+def filetype_current(
+    session: Any, *, issuer: str, subject: str, sid: str
+) -> dict[str, dict[str, Any]]:
+    """`bam_platform.filetype_current_v1`: the newest payload of every Filetype row that has a stored version
+    (operator authority re-verified inside SQL). Row label -> payload."""
+    rows = session.execute(
+        text("SELECT row_label, payload FROM bam_platform.filetype_current_v1(:i,:s,:sid)"),
+        {"i": issuer, "s": subject, "sid": sid},
+    ).all()
+    return {str(r.row_label): dict(r.payload) for r in rows}
+
+
+def filetype_quarantine(
+    session: Any,
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    sha256: str,
+    signature: str,
+    quarantine_key: str,
+) -> None:
+    """`bam_platform.filetype_quarantine_v1`: the platform audit row of an infected workbook."""
+    session.execute(
+        text("SELECT bam_platform.filetype_quarantine_v1(:i,:s,:sid,:sha,:sig,:k)"),
+        {
+            "i": issuer,
+            "s": subject,
+            "sid": sid,
+            "sha": sha256,
+            "sig": signature,
+            "k": quarantine_key,
+        },
+    )
+
+
+def smtp_health(
+    session: Any, *, issuer: str, subject: str, sid: str
+) -> tuple[bool, Any, str | None] | None:
+    """`bam_platform.smtp_health_v1`: (ok, at, allowlisted error class) of the newest finished delivery, or None = unknown."""
+    row = session.execute(
+        text("SELECT ok, at, error_class FROM bam_platform.smtp_health_v1(:i,:s,:sid)"),
+        {"i": issuer, "s": subject, "sid": sid},
+    ).first()
+    return None if row is None else (bool(row.ok), row.at, row.error_class)
+
+
+def account_admit(
+    session: Any,
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    auth_time: datetime,
+    idle_seconds: int,
+    absolute_seconds: int,
+    human: bool,
+) -> Admission:
+    """Account session admission (`bam_platform.account_admit_v1`): a verified account that has NOT selected a
+    workspace. Platform channel (the workspace-resolution LOGIN), fail-closed like the operator path.
+    """
+    row = session.execute(
+        text(
+            "SELECT outcome,reason,expires_at,idle_expires_at FROM bam_platform.account_admit_v1("
+            ":i,:s,:sid,:a,:idle,:abs,:h)"
+        ),
+        {
+            "i": issuer,
+            "s": subject,
+            "sid": sid,
+            "a": auth_time,
+            "idle": idle_seconds,
+            "abs": absolute_seconds,
+            "h": human,
+        },
+    ).one()
+    return Admission(row[0], row[1], row[2], row[3])
+
+
+def account_revoke_session(session: Any, *, issuer: str, sid: str) -> bool:
+    return bool(
+        session.execute(
+            text("SELECT bam_platform.account_revoke_session_v1(:i,:sid)"),
+            {"i": issuer, "sid": sid},
+        ).scalar_one()
+    )
+
+
+def account_revoke_all(session: Any, *, issuer: str, subject: str, sid: str) -> int:
+    return int(
+        session.execute(
+            text("SELECT bam_platform.account_revoke_all_v1(:i,:s,:sid)"),
+            {"i": issuer, "s": subject, "sid": sid},
+        ).scalar_one()
+    )
+
+
 def operator_revoke_session(session: Any, *, issuer: str, sid: str) -> bool:
     return bool(
         session.execute(

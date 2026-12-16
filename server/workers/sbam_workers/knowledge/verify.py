@@ -35,11 +35,12 @@ from sbam_contracts.knowledge import KnowledgeVerification, KnowledgeVerifyAnswe
 from sbam_contracts.pipeline import StageRef
 from sbam_contracts.runs import TaskQueue
 from sbam_contracts.state_machines import KnowledgeVersionState
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.client import ContextTooLarge, LlmClient, LlmRequestRejected, LlmResult
 from sbam_workers.llm.reask import SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
@@ -138,7 +139,7 @@ def render_passages(loaded: Loaded) -> str:
 
 
 def _store(deps: VerifyDeps, inp: StageRef, result: KnowledgeVerification) -> None:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         row: KnowledgeVersion | None = KnowledgeVersionRepository(session, _ctx(inp)).get(
             inp.ref_id
         )
@@ -146,6 +147,15 @@ def _store(deps: VerifyDeps, inp: StageRef, result: KnowledgeVerification) -> No
             return  # deleted meanwhile: nothing to keep
         row.verification = result.model_dump(mode="json")
         session.commit()
+
+    fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"verify_store:{inp.ref_id}:{result.model_dump_json()[:80]}",
+        [f"{inp.ref_id}:{result.model_dump_json()[:80]}"],
+        business,
+    )
 
 
 def failed(deps: VerifyDeps, error: str) -> KnowledgeVerification:

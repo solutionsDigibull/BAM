@@ -35,7 +35,9 @@ from typing import Any
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
 from sbam_api.audit.repository import record
+from sbam_api.core.job_grants import mint_system_grant
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.ingest.models import Document, DocumentVersion
 from sbam_api.ingest.repository import DocumentRepository, DocumentVersionRepository
 from sbam_api.state_machine import apply_create
@@ -55,7 +57,7 @@ from sbam_contracts.documents import (
     RejectedMember,
 )
 from sbam_contracts.pipeline import IdsResult, StageRef
-from sbam_contracts.runs import TaskQueue
+from sbam_contracts.runs import TaskQueue, child_ingest_run_id, ingest_workflow_id
 from sbam_contracts.state_machines import Actor
 from sbam_contracts.state_machines import DocumentVersionState as S
 from sqlalchemy.orm import Session, sessionmaker
@@ -63,6 +65,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.ingest.guard import require_clean
 from sbam_workers.ingest.loaders import Attachment, ParseError, loader_for, no_heartbeat
 from sbam_workers.ingest.loaders.archive import shown
@@ -139,10 +142,12 @@ def _register(
     """Make the child documents. `archive` is the loader's report when the parent is an archive:
     its members then go to `ParseReport.archive`, an e-mail's to `ParseReport.attachments`."""
     scope = StorageScope(inp.tenant_id, inp.project_id)
+    routed = isinstance(deps.sessions, RoutedSessions)
     ids: list[uuid.UUID] = []
     reports: list[AttachmentReport] = []
     refused: list[RejectedMember] = list(archive.rejected) if archive else []
-    with deps.sessions() as session:
+
+    def apply(session: Session) -> IdsResult:
         versions = DocumentVersionRepository(session, ctx)
         documents = DocumentRepository(session, ctx)
         parent = versions.get(inp.ref_id)
@@ -219,6 +224,13 @@ def _register(
                     correlation_id=inp.correlation_id,
                     after={"parent": str(parent.id), "size": stored.size},
                 )
+                # Bar 2: the child's ingestion is backed by its own system grant, minted in the
+                # same commit
+                if routed:
+                    mint_system_grant(
+                        session, inp.tenant_id, "ingest_version", ctx.project_id,
+                        ingest_workflow_id(vid), str(child_ingest_run_id(vid)), 6 * 3600,
+                    )  # fmt: skip
                 session.flush()  # the next one counts this one toward the 20 files
                 ids.append(vid)
                 reports.append(base.model_copy(update={"document_id": document.id}))
@@ -230,7 +242,13 @@ def _register(
         else:
             _write_report(session, ctx, parent, {"attachments": reports}, [])
         session.commit()
-    return IdsResult(ids=ids)
+        return IdsResult(ids=ids)
+
+    # Bar 2: the children commit under the run's grant; a replay finds them by their deterministic
+    # ids (the `existing` branch)
+    return fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "attachments_register", [str(inp.ref_id)], apply
+    )
 
 
 def finish_attachments_for(deps: AttachmentDeps, inp: StageRef) -> IdsResult:
@@ -238,7 +256,8 @@ def finish_attachments_for(deps: AttachmentDeps, inp: StageRef) -> IdsResult:
     did not end PARSED, and for each attachment or member that was not added. Idempotent: the
     warnings of an earlier run are replaced."""
     ctx = TenantContext(inp.tenant_id, inp.project_id)
-    with deps.sessions() as session:
+
+    def apply(session: Session) -> IdsResult:
         versions = DocumentVersionRepository(session, ctx)
         parent = versions.get(inp.ref_id)
         if parent is None or not parent.parse_report:
@@ -266,7 +285,11 @@ def finish_attachments_for(deps: AttachmentDeps, inp: StageRef) -> IdsResult:
                     warnings.extend(_problem(_MEMBER, label, child))
         _write_report(session, ctx, parent, {}, warnings)
         session.commit()
-    return IdsResult(ids=children)
+        return IdsResult(ids=children)
+
+    return fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "attachments_finish", [str(inp.ref_id)], apply
+    )
 
 
 _WHY = {

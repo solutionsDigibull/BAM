@@ -87,6 +87,7 @@ def sha256(data: bytes) -> str:
 
 
 CELL_CHUNK_CHARS = 1200  # about 300 tokens: a few table rows
+TEXT_CHUNK_CHARS = 1200  # the same budget for prose: a few paragraphs or a short section
 
 
 def _location(block: Mapping[str, Any]) -> Location:
@@ -101,21 +102,27 @@ def _location(block: Mapping[str, Any]) -> Location:
 
 
 def _groups(blocks: list[dict[str, Any]], bounds: list[int]) -> list[tuple[int, int]]:
-    """(first, last) block indexes of each chunk. A block is a chunk of its own, except spreadsheet
-    cells: a cell is a few characters, and a chunk per cell made a BOM thousands of chunks, each
-    with a citation header, in every SOW prompt. Neighbouring cells of a sheet join up to
-    CELL_CHUNK_CHARS."""
+    """(first, last) block indexes of each chunk. Neighbouring blocks join up to CELL_CHUNK_CHARS
+    (spreadsheet cells, as before) or TEXT_CHUNK_CHARS (paragraphs, list items, key lines). A chunk
+    per block made a short RFQ 100+ one-line chunks: every SOW citation pointed at a fragment that
+    could not support the claim, and ranking scored fragments without their context. A new chunk
+    starts at a heading, a page or sheet change, between cells and other blocks, and where the
+    readable/OCR state changes, so a chunk's location (its first block's) stays true."""
     groups: list[tuple[int, int]] = []
     for i, block in enumerate(blocks):
         if groups:
             first = groups[-1][0]
             head = blocks[first]
+            cell = block.get("type") == "cell"
+            limit = CELL_CHUNK_CHARS if cell else TEXT_CHUNK_CHARS
             if (
-                block.get("type") == "cell"
-                and head.get("type") == "cell"
+                cell == (head.get("type") == "cell")
+                and block.get("type") != "heading"
+                and block.get("page") == head.get("page")
                 and block.get("sheet") == head.get("sheet")
                 and bool(block.get("unreadable")) == bool(head.get("unreadable"))
-                and bounds[i + 1] - bounds[first] <= CELL_CHUNK_CHARS
+                and block.get("ocr") == head.get("ocr")
+                and bounds[i + 1] - bounds[first] <= limit
             ):
                 groups[-1] = (first, i)
                 continue
@@ -140,11 +147,26 @@ def _find(text: str, block: Mapping[str, Any], pos: int) -> tuple[int, int] | No
     return None
 
 
+@dataclass(frozen=True)
+class Piece:
+    """One doc.json block of a chunk: where it is, and its own text (up to the next block)."""
+
+    location: Location
+    text: str
+
+
 def build_chunks(doc: Doc) -> tuple[list[OkfChunk], list[str]]:
-    """One chunk per doc.json block (spreadsheet cells are grouped: `_groups`), tiled so the chunks
-    cover doc.md exactly: a chunk runs from its first block's start to the next chunk's (the first
-    from 0, the last to the end). No usable blocks: one document-scope chunk. Returns the chunks and
-    warnings (codes + ids)."""
+    """One chunk per group of doc.json blocks (`_groups`), tiled so the chunks cover doc.md exactly:
+    a chunk runs from its first block's start to the next chunk's (the first from 0, the last to the
+    end). No usable blocks: one document-scope chunk. Returns the chunks and warnings (codes + ids).
+    """
+    chunks, warnings, _ = build_chunks_with_pieces(doc)
+    return chunks, warnings
+
+
+def build_chunks_with_pieces(doc: Doc) -> tuple[list[OkfChunk], list[str], list[list[Piece]]]:
+    """`build_chunks` plus, per chunk, the blocks it was grouped from (`Piece`), so a caller can
+    cite the block that matched, not the chunk's first. `pieces[i]` belongs to `chunks[i]`."""
     dvid = doc.document_version_id
     starts: list[int] = []
     pos = 0
@@ -172,12 +194,19 @@ def build_chunks(doc: Doc) -> tuple[list[OkfChunk], list[str]]:
             location=Location(scope="document"),
             text=doc.text,
         )
-        return [whole], warnings
+        return [whole], warnings, [[Piece(whole.location, doc.text)]]
     starts[0] = 0
     bounds = [*starts, len(doc.text)]
     chunks: list[OkfChunk] = []
+    pieces: list[list[Piece]] = []
     for first, last in _groups(usable, bounds):
         block = usable[first]
+        pieces.append(
+            [
+                Piece(_location(usable[j]), doc.text[bounds[j] : bounds[j + 1]])
+                for j in range(first, last + 1)
+            ]
+        )
         chunks.append(
             OkfChunk(
                 id=f"{dvid}#c{len(chunks)}",
@@ -188,7 +217,7 @@ def build_chunks(doc: Doc) -> tuple[list[OkfChunk], list[str]]:
                 unreadable=bool(block.get("unreadable")),
             )
         )
-    return chunks, warnings
+    return chunks, warnings, pieces
 
 
 def _norm(text: str) -> str:

@@ -18,7 +18,7 @@ worker needs the `SBAM_SMTP_*` variables (compose, #1266).
 
 import logging
 import os
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from temporalio import activity, workflow
@@ -34,6 +34,8 @@ with workflow.unsafe.imports_passed_through():
         TransientSendError,
         drain_outbox,
     )
+    from sbam_api.email.smtp_status import publish as publish_mail_status
+    from sbam_contracts.mail_status import MailConfigurationSnapshot
     from sbam_contracts.runs import TaskQueue
 
     from sbam_workers import mirror
@@ -88,7 +90,25 @@ def build_sender(transport: SmtpTransport, *, templates_root: Path | None = None
 def transport_from(settings: WorkerSettings) -> SmtpTransport | None:
     """The SMTP transport, or None when no mail server is configured. Raises `SmtpConfigError`
     for settings that are unsafe in this environment."""
-    config = load_smtp_config(os.environ, deployed=settings.sbam_env not in NOT_DEPLOYED)
+    config = None
+    try:
+        config = load_smtp_config(os.environ, deployed=settings.sbam_env not in NOT_DEPLOYED)
+    finally:
+        # Only allowlisted booleans; invalid settings publish configured=False before refusal.
+        # An advisory write failure cannot stop delivery or disclose configuration values.
+        if path := os.environ.get("SBAM_SMTP_STATUS_PATH"):
+            try:
+                publish_mail_status(
+                    Path(path),
+                    MailConfigurationSnapshot(
+                        host_set=bool(os.environ.get("SBAM_SMTP_HOST", "").strip()),
+                        from_set=bool(os.environ.get("SBAM_SMTP_FROM", "").strip()),
+                        configured=config is not None,
+                        observed_at=datetime.now(UTC),
+                    ),
+                )
+            except (OSError, ValueError):
+                log.warning("SMTP configuration status publication unavailable")
     return None if config is None else SmtpTransport(config)
 
 

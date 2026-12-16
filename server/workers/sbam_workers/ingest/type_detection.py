@@ -37,6 +37,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.ingest.detect import HEAD_BYTES, Detected, detect
 from sbam_workers.ingest.guard import require_clean
 from sbam_workers.ingest.stage_support import dispatch, gone, load_version, transition
@@ -81,7 +82,7 @@ def detect_version(deps: DetectDeps, inp: StageRef) -> IdsResult:
     except FileNotFoundError:
         raise gone("stored file") from None
 
-    with deps.sessions() as session:
+    def apply(session: Session) -> IdsResult | None:
         version = load_version(session, ctx, inp.ref_id)
         if isinstance(result, Detected):
             version.detected_type = result.detected_type
@@ -104,6 +105,15 @@ def detect_version(deps: DetectDeps, inp: StageRef) -> IdsResult:
         version.reject_code = result.code.value
         DocumentVersionRepository(session, ctx).update(version, version.row_version)
         session.commit()
+        return None  # rejected: the caller dispatches after the commit
+
+    # Bar 2: the type / the rejection commits under the run's grant (a retry re-reads: the first
+    # branch is idempotent by `detected_type`)
+    done = fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "type_detect", [str(inp.ref_id)], apply
+    )
+    if done is not None:
+        return done
     dispatch(deps.sessions)
     return IdsResult(ids=[])
 

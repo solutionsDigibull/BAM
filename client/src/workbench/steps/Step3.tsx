@@ -1,8 +1,7 @@
-// Workbench Template (4.2) and Translate (4.3), plus the hidden 4.1 activities detail: routes over ONE run of the check
-// activities A–D. They share the editors, the backend document versions and one draft store (lib/drafts), so moving
-// between them never loses or forks an unsaved edit. Human-gated (18 Oct 2026, per user): Template is a real step
-// (Ready · Running · Review · Failed · Approved) that ends with the FDE's Approve; nothing opens the next step by itself.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+// Template and Translate review the current backend's stored workflow output. Legacy check-run snapshots
+// retain their isolated editor/approval views; the current manifest API is read-only and offers no such writes.
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { Button } from 'antd'
 import Editor, { DiffEditor, type BeforeMount, type OnMount } from '@monaco-editor/react'
 import { api } from '../api/adapter'
 import type { Activity, CodeFile, Finding, Snapshot, StepInfo } from '../api/types'
@@ -10,6 +9,7 @@ import type { StepProps } from '../Workbench'
 import { useAction, useCode } from '../lib/data'
 import { setUi, useUi } from '../lib/store'
 import { goScreen, goStep } from '../lib/route'
+import { SCREEN_ROUTES } from '../tracker/trackerConfig'
 import { setCodeDraft, setDrafts, unsaved, useDrafts } from '../lib/drafts'
 import { certifiedBaseline, currentTests } from '../lib/certification'
 import { Banner, Copy, Empty, ErrorState, GateButton, Icon, Kpis, Pane, Section, Skeleton, StatusPill, Time, fmtDuration, fmtTime, shortHash } from '../components/ui'
@@ -20,6 +20,7 @@ import { RepoQuestionCard } from '../components/RepoQuestionCard'
 import { WaitingNotice } from '../components/BuildsPanel'
 import { EvidenceBody, isEvidenceView } from '../components/BuildEvidence'
 import { CodeViewSwitch, WorkflowCodePreview, WorkflowFilesCenter, type CodeView } from '../components/WorkflowCodePreview'
+import { ManifestsPanel } from '../components/ManifestsPanel'
 import { tips } from '../lib/actionTips'
 import { approve, templateApproved, templateKey, useApprovals } from '../lib/approvals'
 
@@ -152,6 +153,11 @@ const FootIn = ({ title, line, children }: { title: string; line?: string; child
     <div className="ws-foot-text"><strong>{title}</strong>{line && <span className="muted xs">{line}</span>}</div>{children}
   </div>
 )
+const browseScreen = (screen: string) => (event: MouseEvent<HTMLElement>) => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  goScreen(screen, true)
+}
 /** The workflow's Retry (A–D re-run; code edits are kept), shown in place of the primary while the run failed. */
 function RetryRun({ snap, info, screen }: StepProps & { screen: '4.2' | '4.3' }) {
   const r = useReview(snap, info)
@@ -159,25 +165,28 @@ function RetryRun({ snap, info, screen }: StepProps & { screen: '4.2' | '4.3' })
   return <GateButton icon="refresh" {...tips(screen, 'Retry')} reason={r.retryReason} busy={busy === 'Retry workflow'}
     onClick={() => void run('Retry workflow', () => api.retryActivity('A'), { step: 3 })}>Retry</GateButton>
 }
-/** Template footer, by state: Ready = Start (runs the check activities on the reviewed grid) · Running = status only ·
- *  Review = Edit + Approve (accepts the manifest and opens Translate) · Failed = Edit + Retry · Approved = status only.
- *  Nothing opens Translate when the run finishes: only Approve does. */
-export function TemplateFooter({ snap, info }: StepProps) {
+/** Stored manifests are reviewed here; the Grid starts their build. */
+export function TemplateFooter(props: StepProps) {
+  if (!props.snap.workflow) {
+    if (props.snap.workflowId) return <FootIn title="Manifest review" line="Stored workflow and Sub-Skill versions.">
+      <Button type="primary" href={`#${SCREEN_ROUTES['4.3']!.path}`} onClick={browseScreen('4.3')}>Open Translate</Button>
+    </FootIn>
+    const grid = props.snap.steps.find(step => step.id === 2)
+    return <FootIn title="No manifests yet" line="Generate the build from Grid.">
+      {grid && grid.state !== 'locked' ? <Button type="primary" href={`#${SCREEN_ROUTES['3.2']!.path}`} onClick={browseScreen('3.2')}>Open Grid</Button> : <span className="muted xs">Approve the Scope to continue</span>}
+    </FootIn>
+  }
+  return <LegacyTemplateFooter {...props} />
+}
+function LegacyTemplateFooter({ snap, info }: StepProps) {
   const r = useReview(snap, info)
   const a = useApprovals()
-  const { busy, run } = useAction()
   const draft = useDrafts(d => d.manifest)
-  if (!r.wf) {
-    const reason = snap.sow?.status !== 'approved' ? 'Approve the Scope first' : snap.activeStep !== 2 ? 'This screen is read-only' : undefined
-    return <FootIn title="Ready" line="Nothing is saved to BAM_db yet">
-      <GateButton icon="tb-player-play" {...tips('4.2', 'Start')} reason={reason} busy={busy === 'Start checks'}
-        onClick={() => void run('Start checks', async () => { if (!snap.gridReviewedAt) await api.markGridReviewed(); await api.generateContract() }, { step: 3 })}>Start</GateButton></FootIn>
-  }
+  if (!r.wf) return null
   if (r.running) return <FootIn title="Running checks..." line="Contract, dependency and translation checks">{null}</FootIn>
   const done = templateApproved(a, r.wf)
   if (done) return <FootIn title="Approved" line={`manifest.json ${r.m?.version} · opens in Translate`}>{null}</FootIn>
   const failed = r.wf.status === 'failed'
-  const editReason = !r.editable ? r.lockedReason : !r.m ? 'No manifest yet' : draft !== undefined ? 'Editing below' : undefined
   const dirty = draft !== undefined && draft !== r.manifestJson
   const approveReason = !info.editable ? 'This screen is read-only' : failed || !r.m ? 'Available once all checks pass.' : dirty ? 'Save or discard your manifest edits first' : undefined
   const n = r.wf.activities.filter(x => x.key !== 'D').length
@@ -186,11 +195,24 @@ export function TemplateFooter({ snap, info }: StepProps) {
       : <GateButton action="approve" {...tips('4.2', 'Approve')} reason={approveReason}
           onClick={() => { if (draft !== undefined && !dirty) setDrafts({ manifest: undefined }); approve({ template: templateKey(r.wf) }); goScreen('4.3') }}>Approve</GateButton>}</FootIn>
 }
-/** Translate footer: Edit focuses the code editor; Approve approves the manifest and its translated code for this hash
- *  (approveManifest) and opens Validation on Sandbox (nothing runs until the FDE starts it there). Already approved:
- *  it only opens Sandbox. Template must be approved first; a translation failure (Retry replaces Approve) or unsaved
- *  edits keep it locked. */
-export function TranslateFooter({ snap, info }: StepProps) {
+/** The server's certification state opens Validation; reading code does not approve or mutate it. */
+export function TranslateFooter(props: StepProps) {
+  if (!props.snap.workflow) {
+    if (!props.snap.workflowId) {
+      const grid = props.snap.steps.find(step => step.id === 2)
+      return <FootIn title="No generated code yet" line="Generate the build from Grid.">
+        {grid && grid.state !== 'locked' ? <Button type="primary" href={`#${SCREEN_ROUTES['3.2']!.path}`} onClick={browseScreen('3.2')}>Open Grid</Button> : null}
+      </FootIn>
+    }
+    const validation = props.snap.steps.find(step => step.id === 4)
+    const available = validation && validation.state !== 'locked'
+    return <FootIn title="Stored workflow code" line={available ? 'Stored files and build evidence.' : 'Validation opens when certification starts.'}>
+      {available ? <Button type="primary" href={`#${SCREEN_ROUTES['4.9']!.path}`} onClick={browseScreen('4.9')}>Open Validation</Button> : null}
+    </FootIn>
+  }
+  return <LegacyTranslateFooter {...props} />
+}
+function LegacyTranslateFooter({ snap, info }: StepProps) {
   const r = useReview(snap, info)
   const a = useApprovals()
   const { busy, run } = useAction()
@@ -202,24 +224,9 @@ export function TranslateFooter({ snap, info }: StepProps) {
       : <GateButton action="validate" {...tips('4.3', 'Approve')} reason={reason} busy={busy === 'Approve artifact'} successKey={r.approved ? r.wf?.approval?.at : undefined} onClick={go}>Approve</GateButton>}</FootIn>
 }
 
-// ---- Template run history (client-side: the backend keeps only the current run) ------------------------------------
-// ponytail: last 10 finished runs in localStorage; read them from the backend once it keeps a run history.
-export interface PastRun { key: string; runId: string; startedAt: string; endedAt?: string; status: string; activities: Activity[] }
-const HKEY = 'bam-template-runs'
-let runs: PastRun[] = (() => { try { return JSON.parse(localStorage.getItem(HKEY) ?? '[]') as PastRun[] } catch { return [] } })()
-const runSubs = new Set<() => void>()
-const useRuns = () => useSyncExternalStore(cb => { runSubs.add(cb); return () => { runSubs.delete(cb) } }, () => runs)
-/** Records every finished run of the check activities (mounted once in App, so no finish is missed). */
-export function useRunHistory(snap?: Snapshot) {
-  const wf = snap?.workflow
-  const key = wf && wf.status !== 'running' && wf.endedAt ? `${wf.runId}:${wf.endedAt}` : undefined
-  useEffect(() => {
-    if (!wf || !key || runs.some(x => x.key === key)) return
-    runs = [{ key, runId: wf.runId, startedAt: wf.startedAt, endedAt: wf.endedAt, status: wf.status, activities: structuredClone(wf.activities) }, ...runs].slice(0, 10)
-    try { localStorage.setItem(HKEY, JSON.stringify(runs)) } catch { /* storage blocked */ }
-    runSubs.forEach(f => f())
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
-}
+// History is private to the signed-in workspace and project, shared across the workbench screens.
+export { useRunHistory } from '../lib/runHistory'
+import { useRuns } from '../lib/runHistory'
 
 function NoRun({ kicker, title }: { kicker: string; title: string }) {
   return (
@@ -309,23 +316,20 @@ export function CodeCenter({ snap, info }: StepProps) {
 }
 
 // ---- 4.2 Template ------------------------------------------------------------------------------------
-const PLAN: [Activity['key'], string][] = [['A', 'Validates every ISATVON field against the contract'], ['B', 'Checks the declared dependencies and runtime'],
-  ['C', 'Translates each skill and checks the code'], ['D', 'Only if a check fails']]
-/** Ready (no run yet, also shown while the step is still locked behind Grid): what will run. */
+/** The build starts from the reviewed Grid; this page only reads generated versions. */
 export function TemplateReady() {
-  return (
-    <Pane id="center-title" kicker="Check activities" title="Template" className="center" actions={<StatusPill status="pending" text="Ready" />}>
-      <p className="muted sm">Runs on the reviewed grid when you start it here, or from Grid&apos;s Approve.</p>
-      <ol className="timeline">{PLAN.map(([k, d]) => (
-        <li key={k} className="activity st-queued"><div className="activity-rail"><span className="activity-key" aria-hidden>{k}</span></div>
-          <article className="activity-card"><header><h3>{CHECK_NAMES[k]}</h3><StatusPill status="pending" text={k === 'D' ? 'Not needed' : 'Waiting'} /></header>
-            <p className="stage-detail">{d}</p></article></li>))}</ol>
-      <p className="muted sm"><Icon name="db" size={12} /> Nothing is saved to BAM_db yet.</p>
-    </Pane>
-  )
+  return <Pane id="center-title" kicker="Stored build output" title="Template" className="center">
+    <Empty icon="file" title="No generated manifests yet">Review the Grid and start its build. Generated workflow and Sub-Skill manifests will appear here.</Empty>
+  </Pane>
 }
 const ANNOUNCE: Record<string, string> = { A: 'Contract check', B: 'Dependency and runtime check', C: 'Translation check', D: 'Retry and fallback' }
-export function TemplateCenter({ snap, info }: StepProps) {
+export function TemplateCenter(props: StepProps) {
+  if (!props.snap.workflow) return props.snap.workflowId
+    ? <Pane id="center-title" kicker="Stored build output" title="Template" className="center"><ManifestsPanel workflowId={props.snap.workflowId} /></Pane>
+    : <TemplateReady />
+  return <LegacyTemplateCenter {...props} />
+}
+function LegacyTemplateCenter({ snap, info }: StepProps) {
   const r = useReview(snap, info)
   const a = useApprovals()
   const draft = useDrafts(d => d.manifest)

@@ -57,6 +57,21 @@ ADMIN_A, ADMIN_B, ADMIN_C = (uuid.uuid4() for _ in range(3))
 TENANT_C = uuid.uuid4()  # a tenant with NO fixed-LOGIN binding
 ADMIN = {"realm_access": {"roles": ["sbam-admin"]}}
 
+__all__ = [
+    "ADMIN",
+    "ADMIN_A",
+    "ADMIN_B",
+    "ADMIN_C",
+    "TENANT_A",
+    "TENANT_B",
+    "TENANT_C",
+    "Clock",
+    "World",
+    "_gated",
+    "_sid_token",
+    "world",
+]
+
 
 class Clock:
     def __init__(self) -> None:
@@ -172,6 +187,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
                     PrincipalPurpose.READ,
                     PrincipalPurpose.COMMAND,
                     PrincipalPurpose.PRIVATE,
+                    PrincipalPurpose.JOB,
                 ):
                     binding, _password = provision_principal(
                         conn,

@@ -44,7 +44,7 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
 from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.isatvon.repository import MacroSkillRepository, SubSkillRepository
-from sbam_api.pipeline.service import TemporalUnavailable, restart_pipeline
+from sbam_api.pipeline.service import PendingRun, TemporalUnavailable, restart_pipeline
 from sbam_api.request_change import notes
 from sbam_api.state_machine import SYSTEM_ACTOR_ID, TransitionCommand, apply_transition
 from sbam_api.temporal.client import OrchestratorUnavailable
@@ -180,12 +180,24 @@ def _commit(
     user: CurrentUser,
     project_id: uuid.UUID,
     workflow_id: uuid.UUID,
-    run: Run,
+    run: Run | PendingRun,
     version: str,
     key: str,
     correlation_id: str,
+    resume: tuple[list[uuid.UUID], list[uuid.UUID]] | None = None,
+    *,
+    commit: bool = True,
 ) -> None:
     ctx = user.context(project_id)
+    extra: dict[str, object] = {}
+    if resume is not None:  # joined command: what a sweep needs to re-drive the same replace
+        extra = {
+            "project_id": str(project_id),
+            "workflow_id": str(workflow_id),
+            "build": [str(i) for i in resume[0]],
+            "certified": [str(i) for i in resume[1]],
+            "key": key,
+        }
     record(
         session,
         tenant_id=ctx.tenant_id,
@@ -194,10 +206,39 @@ def _commit(
         entity_type="workflow",
         entity_id=str(workflow_id),
         correlation_id=correlation_id,
-        after={"run_id": str(run.id), "next_version": version},
+        after={"run_id": str(run.id), "next_version": version, **extra},
         idempotency_key=KEY_PREFIX + key,
     )
-    session.commit()
+    if commit:
+        session.commit()
+
+
+def pipeline_input_for(
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    run_id: uuid.UUID,
+    correlation_id: str,
+    actor_id: str,
+    key: str,
+    build: list[uuid.UUID],
+    certified: list[uuid.UUID],
+) -> PipelineInput:
+    """The ProjectPipeline restart of a new PATCH version (the sweep rebuilds it from the audit)."""
+    return PipelineInput(
+        tenant_id=tenant_id,
+        project_id=project_id,
+        run_id=run_id,
+        correlation_id=correlation_id,
+        actor_id=actor_id,
+        resume=ResumeState(
+            stage=PipelineStage.BUILD_SCHEMA_SQL,
+            workflow_id=workflow_id,
+            sub_skill_ids=[*build, *certified],
+            certified=certified,
+            generate=Generate(sub_skill_ids=build, idempotency_key=key, actor_id=actor_id),
+        ),
+    )
 
 
 async def open_new_version(

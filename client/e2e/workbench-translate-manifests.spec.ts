@@ -1,3 +1,4 @@
+import { auditPage } from "./accessibility";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 // #715: Translate shows the manifests of the workflow and of each Sub-Skill, read only: the versions stored and one
@@ -71,7 +72,13 @@ const VIEW = (version: string, build_no: number, is_frozen: boolean) => ({
   },
 });
 
-async function open(page: Page, baseURL: string, versions: (route: Route) => unknown) {
+async function open(
+  page: Page,
+  baseURL: string,
+  versions: (route: Route) => unknown,
+  screen = "/workbench/code",
+  workflowState = workflow.state,
+) {
   await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL }]);
   // Calls no test fakes answer 404 (with no sbam-api the proxy would answer 401 and sign the user out, #742).
   await page.route(`${API}/**`, (r) => problem(r, 404, "Not Found"));
@@ -86,7 +93,24 @@ async function open(page: Page, baseURL: string, versions: (route: Route) => unk
     json(r, { state: "WORKFLOW_CREATED", steps: [] }),
   );
   await page.route(`${API}/projects/${PROJECT}/knowledge`, (r) => json(r, { versions: [] }));
-  await page.route(`${API}/projects/${PROJECT}/workflows`, (r) => json(r, { items: [workflow] }));
+  await page.route(`${API}/projects/${PROJECT}/sow`, (route) => {
+    const approved = {
+      id: "v1",
+      version: 1,
+      status: "APPROVED",
+      source: "GENERATED",
+      sha256: "a".repeat(64),
+      parent_version: null,
+      knowledge_version_id: "k1",
+      error_reason: null,
+      author: null,
+      created_at: "2026-11-10T10:00:00Z",
+    };
+    return json(route, { sow_id: "s1", current: approved, approved, etag: '"1"' });
+  });
+  await page.route(`${API}/projects/${PROJECT}/workflows`, (r) =>
+    json(r, { items: [{ ...workflow, state: workflowState }] }),
+  );
   await page.route(`${API}/projects/${PROJECT}/workflows/${WORKFLOW}/code`, (r) =>
     json(r, { workflow_id: WORKFLOW, groups: [] }),
   );
@@ -117,14 +141,127 @@ async function open(page: Page, baseURL: string, versions: (route: Route) => unk
         manifest: { skill: { id: "MS01.1_Intake", kind: "action" } },
       }),
   );
-  await page.goto(`/projects/${PROJECT}/workbench#/workbench/code`);
-  await page.getByRole("button", { name: "Manifests" }).click();
+  await page.addInitScript(() => localStorage.setItem("bam-pane-hint-v1", "done"));
+  await page.goto(`/projects/${PROJECT}/workbench#${screen}`);
+  if (screen === "/workbench/code") await page.getByRole("button", { name: "Manifests" }).click();
 }
 
 const shot = async (page: Page, name: string) => {
   const dir = process.env.UI_SHOTS_DIR;
+  await auditPage(page, test.info(), "workbench-translate-manifests-1");
   if (dir) await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
 };
+
+for (const width of [1280, 390]) {
+  test(`template_reconciliation reads stored manifest versions and recovers at ${width}px`, async ({
+    page,
+    baseURL,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    let broken = true;
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/proxy/") && request.method() !== "GET")
+        writes.push(request.url());
+    });
+    await open(
+      page,
+      baseURL!,
+      (route) => (broken ? problem(route, 503, "Temporarily unavailable") : json(route, LIST)),
+      "/workbench/manifest",
+    );
+    await expect(
+      page.getByRole("heading", { name: "Template", level: 2, exact: true }),
+    ).toBeVisible();
+    const manifests = page.getByRole("region", { name: "Manifests", exact: true });
+    await expect(
+      manifests.getByText("Could not load the manifests", { exact: true }),
+    ).toBeVisible();
+    broken = false;
+    await manifests.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(
+      manifests.getByRole("region", { name: "Manifest v1.0.2", exact: true }),
+    ).toContainText('"tools"');
+    await manifests.getByRole("button", { name: /v1\.0\.1/ }).click();
+    const code = manifests.getByRole("region", { name: "Manifest v1.0.1", exact: true });
+    await expect(code).toBeVisible();
+    await code.focus();
+    await expect(code).toBeFocused();
+    if (await code.evaluate((element) => element.scrollWidth > element.clientWidth)) {
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(() => code.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    }
+    await page.getByLabel("Manifest of").selectOption(SUB);
+    await expect(code).toContainText('"kind": "action"');
+    await expect(manifests.getByText("Read only", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Start|Approve|Save manifest)$/ })).toHaveCount(
+      0,
+    );
+    if (width === 390) {
+      const select = page.getByLabel("Manifest of");
+      expect(
+        await select.evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
+      ).toBeGreaterThanOrEqual(16);
+      expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    }
+    await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+    await auditPage(page, test.info(), "workbench-translate-manifests-2");
+    await page.screenshot({
+      path: info.outputPath(`template-manifest-${width}.png`),
+      fullPage: false,
+    });
+    const translate = page.getByRole("link", { name: "Open Translate", exact: true });
+    await translate.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#\/workbench\/code$/);
+    await expect(page.locator(".ws-foot-text strong")).toHaveText("Stored workflow code");
+    await expect(page.getByRole("link", { name: "Open Validation", exact: true })).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+}
+
+test("template_reconciliation exposes Validation only once the server workflow reaches certification", async ({
+  page,
+  baseURL,
+}) => {
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/proxy/") && request.method() !== "GET")
+      writes.push(request.url());
+  });
+  await open(page, baseURL!, (route) => json(route, LIST), "/workbench/code", "CERTIFIED");
+  const link = page.getByRole("link", { name: "Open Validation", exact: true });
+  await expect(link).toHaveAttribute("href", "#/validation/commit");
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/validation\/commit$/);
+  expect(writes).toEqual([]);
+});
+
+test("template_reconciliation sends an unstarted build to Grid without offering an unsupported Start", async ({
+  page,
+  baseURL,
+}) => {
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/proxy/") && request.method() !== "GET")
+      writes.push(request.url());
+  });
+  await open(page, baseURL!, (route) => json(route, LIST), "/workbench/manifest", "CREATED");
+  await expect(page.getByText("No generated manifests yet", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Start|Approve|Save manifest)$/ })).toHaveCount(
+    0,
+  );
+  const grid = page.getByRole("link", { name: "Open Grid", exact: true });
+  await expect(grid).toHaveAttribute("href", "#/workbench/skills");
+  await grid.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/workbench\/skills$/);
+  expect(writes).toEqual([]);
+});
 
 test("e715_manifests loaded versions newest first and the newest as read-only text, nothing can be changed", async ({
   page,

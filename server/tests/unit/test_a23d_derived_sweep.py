@@ -19,7 +19,7 @@ from sbam_api.projects.models import Project
 from sbam_api.storage.base import Kind, ListedObject, StorageScope, StorageUnavailable
 from sbam_api.storage.local import LocalDiskBackend
 from sqlalchemy import select
-from test_parsing import PROJECT, TENANT, Harness, h, root  # noqa: F401 - their fixtures
+from test_parsing import PROJECT, TENANT, Harness, h, root
 
 # the helpers below name their harness `w`: `h` is the imported fixture
 
@@ -46,7 +46,7 @@ def exists(w: Harness, key: str) -> bool:
 
 
 @pytest.fixture
-def world(h: Harness) -> Harness:  # noqa: F811
+def world(h: Harness) -> Harness:
     bind = h.sessions.kw["bind"]
     for table in (Tenant.__table__, Project.__table__):
         table.create(bind, checkfirst=True)  # type: ignore[attr-defined]

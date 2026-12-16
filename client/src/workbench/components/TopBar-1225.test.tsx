@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+vi.mock("@/components/ui-kit/notification-center", () => ({ NotificationCenter: () => <button>Notifications</button> }));
 
 import { navigate } from "../lib/route";
 import { GOAL_PATH, SCREEN_ROUTES } from "../tracker/trackerConfig";

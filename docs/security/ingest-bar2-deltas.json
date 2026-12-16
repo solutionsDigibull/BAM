@@ -1,0 +1,94 @@
+{
+ "server/workers/sbam_workers/ingest/attachments.py::_register": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/attachments.py::apply": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/attachments.py::finish_attachments_for": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/master_documents.py::_fail": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/master_documents.py::apply": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/master_documents.py::begin": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/master_documents.py::finish": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/master_documents.py::parse_master_document_for": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/master_documents.py::store_and_finish": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/parsing.py::_complete": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/parsing.py::_drop_superseded": [
+  "exempt",
+  "object-store delete of superseded derived files AFTER the fenced commit (storage.delete); the only session use is a read (derived_key_in_use); no DB write"
+ ],
+ "server/workers/sbam_workers/ingest/parsing.py::_fail": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/parsing.py::_pending_ocr": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/parsing.py::apply": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/relevance.py::_store": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/relevance.py::apply": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/scan.py::begin": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/scan.py::finish": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/scan.py::mark": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/scan.py::mark_failed": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/scan.py::scan_version": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/type_detection.py::apply": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ],
+ "server/workers/sbam_workers/ingest/type_detection.py::detect_version": [
+  "restricted_identity",
+  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+ ]
+}

@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Document access links on the JOINED customer command (FDE role, tenant-context lease).
 
 Minting a download link writes an audit row, so it is a command: a revoked session can no longer mint
@@ -25,7 +25,7 @@ from sbam_api.projects.joined import require_assigned_fde
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     TENANT_A,
     World,
     _gated,

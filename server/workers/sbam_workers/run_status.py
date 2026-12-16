@@ -73,6 +73,7 @@ async def notify_run(
     *,
     entity_type: str,
     entity_id: UUID,
+    run_id: UUID | None = None,
 ) -> None:
     await workflow.execute_activity(
         notify,
@@ -85,6 +86,7 @@ async def notify_run(
             payload=payload,
             correlation_id=correlation_id,
             idempotency_key=f"{workflow.info().first_execution_run_id}:{kind}",
+            run_id=run_id,
         ),
         start_to_close_timeout=timedelta(seconds=30),
         retry_policy=QUICK_RETRY,

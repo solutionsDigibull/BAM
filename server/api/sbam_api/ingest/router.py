@@ -28,6 +28,7 @@ same run and starts nothing.
 import asyncio
 import hmac
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -49,7 +50,9 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions, worker_tenant_scope
 from sbam_api.db.session import app_sessions
+from sbam_api.identity.session_policy import SessionRole
 from sbam_api.ingest import access, relevance, retention, service, tusd
 from sbam_api.ingest.ingestion import start_ingestion_run, start_waiting
 from sbam_api.ingest.public_url import tus_endpoint_for
@@ -61,6 +64,7 @@ from sbam_api.storage.signing import link_holder
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.deps import temporal_client
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
 
 router = APIRouter(tags=["ingest"])
 
@@ -105,6 +109,7 @@ def create_upload_token(
     request: Request,
     user: User,
     session: Db,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> UploadToken:
     settings: Settings = request.app.state.settings
     key = _token_key(settings)
@@ -114,7 +119,14 @@ def create_upload_token(
         request.headers.get("x-forwarded-host"),
         request.headers.get("x-forwarded-proto"),
     )
-    return service.request_upload(session, user, project_id, body, key, endpoint)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return service.request_upload(session, user, project_id, body, key, endpoint)
+    from sbam_api.ingest import joined  # lazy: import cycle
+
+    return joined.request_upload_via_runtime(
+        runtime, user, project_id, body, key, endpoint, idempotency_key
+    )
 
 
 def _usage(request: Request) -> retention.DocumentUsage:
@@ -174,8 +186,8 @@ def document_content(
     exp: int,
     sig: str,
     request: Request,
-    session: Db,
     user: Annotated[CurrentUser, Depends(authenticated)],
+    session: Db,
 ) -> StreamingResponse:
     """The original, only for the account and session the link was issued to, while that session is
     live, and only while the document is still released (A-04). A copied URL is not a credential.
@@ -192,10 +204,8 @@ def document_content(
         raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
     # The link authorizes nothing by itself: the holder must STILL hold the project grant now (an
     # FDE removed from the project loses every previously issued link at once).
-    if project_id not in user.assigned_project_ids and not user.roles & {
-        "sbam-admin",
-        "super-admin",
-    }:
+    via_assignment = project_id in user.assigned_project_ids
+    if not via_assignment and not user.roles & {"sbam-admin", "super-admin"}:
         raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
     access.verify(
         secret.get_secret_value() if secret else None,
@@ -206,19 +216,33 @@ def document_content(
         sig,
         link_holder(user.user_id, user.session_id),
     )
-    ctx = TenantContext(tenant_id, project_id)
-    document, version = access.released_document(session, ctx, document_id)
-    record(
-        session,
-        tenant_id=tenant_id,
-        actor_id=str(user.user_id),
-        action="DOCUMENT_DOWNLOADED",
-        entity_type="document",
-        entity_id=str(document.id),
-        after={"project_id": str(project_id), "title": document.title},
-        correlation_id=correlation_id_var.get() or "unknown",
-    )
-    session.commit()
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.ingest import joined  # lazy: import cycle
+
+        document, version = joined.document_downloaded_via_runtime(
+            runtime,
+            user,
+            tenant_id,
+            project_id,
+            document_id,
+            SessionRole.FDE if via_assignment else SessionRole.ADMIN,
+            None,
+        )
+    else:
+        ctx = TenantContext(tenant_id, project_id)
+        document, version = access.released_document(session, ctx, document_id)
+        record(
+            session,
+            tenant_id=tenant_id,
+            actor_id=str(user.user_id),
+            action="DOCUMENT_DOWNLOADED",
+            entity_type="document",
+            entity_id=str(document.id),
+            after={"project_id": str(project_id), "title": document.title},
+            correlation_id=correlation_id_var.get() or "unknown",
+        )
+        session.commit()
     title, key = document.title, version.storage_key
     try:
         stream = backend(request).open(key)
@@ -242,18 +266,48 @@ def document_content(
 
 @router.delete("/projects/{project_id}/documents/{document_id}", status_code=204)
 def delete_document(
-    project_id: Project, document_id: UUID, request: Request, user: User, session: Db
+    project_id: Project,
+    document_id: UUID,
+    request: Request,
+    user: User,
+    session: Db,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> Response:
-    retention.delete_document(session, user, project_id, document_id, _usage(request))
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        retention.delete_document(session, user, project_id, document_id, _usage(request))
+        return Response(status_code=204)
+    from sbam_api.ingest import joined  # lazy: import cycle
+
+    joined.delete_document_via_runtime(
+        runtime, user, project_id, document_id, _usage(request), idempotency_key
+    )
     return Response(status_code=204)
 
 
 @router.post("/projects/{project_id}/documents/{document_id}/restore", response_model=DocumentOut)
 async def restore_document(
-    project_id: Project, document_id: UUID, request: Request, user: User
+    project_id: Project,
+    document_id: UUID,
+    request: Request,
+    user: User,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> DocumentOut:
     sessions = app_sessions(request.app.state)
-    restored = await asyncio.to_thread(_restore, sessions, user, project_id, document_id)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        restored = await asyncio.to_thread(_restore, sessions, user, project_id, document_id)
+    else:
+        from sbam_api.ingest import joined  # lazy: import cycle
+
+        restored = await asyncio.to_thread(
+            joined.restore_document_via_runtime,
+            runtime,
+            user,
+            project_id,
+            document_id,
+            idempotency_key,
+        )
     # The file is scanned and parsed again. Handing it to Temporal is best effort, like an upload:
     # if Temporal is down the version waits and the restore stands.
     settings: Settings = request.app.state.settings
@@ -286,11 +340,27 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=128)]
     status_code=202,
     response_model=RunAccepted,
 )
-async def rescore_relevance(project_id: Project, request: Request, user: User) -> RunAccepted:
+async def rescore_relevance(
+    project_id: Project,
+    request: Request,
+    user: User,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> RunAccepted:
     sessions = app_sessions(request.app.state)
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.ingest import joined  # lazy: import cycle
+
+        settings: Settings = request.app.state.settings
+        return RunAccepted(
+            run=await joined.rescore_via_runtime(
+        runtime, sessions, lambda: temporal_client(request), user, project_id,
+                idempotency_key, with_search_attributes=settings.temporal_search_attributes,
+            )
+        )  # fmt: skip
     if not await asyncio.to_thread(relevance.has_goal, sessions, user, project_id):
         raise relevance.no_goal()
-    settings: Settings = request.app.state.settings
+    settings = request.app.state.settings
     run = await relevance.start_rescore(
         sessions,
         lambda: temporal_client(request),
@@ -314,9 +384,18 @@ async def retry_document(
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
     sessions = app_sessions(request.app.state)
-    result = await asyncio.to_thread(
-        _retry, sessions, user, project_id, document_id, _usage(request), idempotency_key
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        result = await asyncio.to_thread(
+            _retry, sessions, user, project_id, document_id, _usage(request), idempotency_key
+        )
+    else:
+        from sbam_api.ingest import joined  # lazy: import cycle
+
+        result = await asyncio.to_thread(
+            joined.retry_document_via_runtime,
+            runtime, user, project_id, document_id, _usage(request), idempotency_key,
+        )  # fmt: skip
     ctx = user.context(project_id)
     correlation = correlation_id_var.get() or str(uuid7())
     settings: Settings = request.app.state.settings
@@ -337,7 +416,12 @@ async def retry_document(
         run = None
     if run is None:
         if not result.replayed:  # nothing started: the document goes back to failed
-            await asyncio.to_thread(_undo, sessions, user, project_id, result.version_ids)
+            if runtime is None:
+                await asyncio.to_thread(_undo, sessions, user, project_id, result.version_ids)
+            else:
+                await asyncio.to_thread(
+                    joined.undo_retry_via_runtime, runtime, user, project_id, result.version_ids
+                )
         raise OrchestratorUnavailable()
     return RunAccepted(run=run)
 
@@ -401,10 +485,34 @@ async def tusd_hook(
     return tusd.accept()
 
 
+@contextmanager
+def _webhook_session(sessions: sessionmaker[Session], tenant_id: UUID | None) -> Iterator[Session]:
+    """The webhook's database session. Routed: the DERIVED tenant's own restricted JOB principal
+    (RLS confines every statement to it; there is no tenant from the caller, none means refuse).
+    Not routed: the request session as before."""
+    if not isinstance(sessions, RoutedSessions):
+        with request_scoped(sessions) as session:
+            yield session
+        return
+    if tenant_id is None:
+        raise PrincipalUnavailableError("the upload webhook needs a tenant derived from its proof")
+    session = sessions.for_tenant(tenant_id, PrincipalPurpose.JOB)
+    session.info["tenant_id"] = tenant_id
+    try:
+        yield session
+    finally:
+        session.close()
+
+
 def _pre_create(
     sessions: sessionmaker[Session], secret: str, upload: tusd.HookUpload, correlation: str
 ) -> dict[str, object]:
-    with request_scoped(sessions) as session:
+    checked = service.precheck(secret, upload.meta_data, upload.size, upload.size_is_deferred)
+    if isinstance(checked, service.Decision):  # refused before any database access
+        return tusd.reject(
+            checked.status, checked.code or ErrorCode.FORBIDDEN, checked.detail, correlation
+        )
+    with _webhook_session(sessions, checked.tenant_id) as session:
         decision = service.pre_create(
             session, secret, upload.meta_data, upload.size, upload.size_is_deferred
         )
@@ -417,7 +525,10 @@ def _register(
     sessions: sessionmaker[Session], request: Request, secret: str, upload: tusd.HookUpload
 ) -> service.Registered | None:
     settings: Settings = request.app.state.settings
-    with request_scoped(sessions) as session:
+    tenant_id = service.finish_tenant(secret, upload.id, upload.meta_data)
+    if tenant_id is None and isinstance(sessions, RoutedSessions):
+        return None  # not a genuine tenant-bound capability: nothing is read or written
+    with _webhook_session(sessions, tenant_id) as session:
         return service.post_finish(
             session,
             backend(request),
@@ -448,11 +559,14 @@ async def _post_finish(
         client = await temporal_client(request)
     except ApiError:
         return
-    # This also starts the version that was just registered (it is waiting too).
-    await start_waiting(
-        client,
-        sessions,
-        ctx,
-        correlation,
-        with_search_attributes=settings.temporal_search_attributes,
-    )
+    # This also starts the version that was just registered (it is waiting too). Under routing the
+    # tail runs on the DERIVED tenant's JOB login (the hook has no tenant of its own, so a plain
+    # request session refuses): `worker_tenant_scope` is the one way to say so.
+    with worker_tenant_scope(registered.tenant_id):
+        await start_waiting(
+            client,
+            sessions,
+            ctx,
+            correlation,
+            with_search_attributes=settings.temporal_search_attributes,
+        )

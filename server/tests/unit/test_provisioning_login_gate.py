@@ -1,6 +1,7 @@
 """LOGIN-GATE: signed identity alone never activates an operation-bound membership (#1386)."""
 
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -10,11 +11,13 @@ from sbam_api.core.auth import CurrentUser, LogSecurityAudit
 from sbam_api.core.conventions import ApiError
 from sbam_api.db.base import Base
 from sbam_api.db.repository import TenantContext
+from sbam_api.email_policy.models import PlatformEmailPolicy, TenantEmailDomain, TenantEmailPolicy
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from sbam_api.identity.repository import UserRepository
 from sbam_api.identity.service import SqlUserDirectory
+from sbam_api.invitations.models import Invitation
 from sqlalchemy import Table, create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
@@ -29,7 +32,18 @@ class World:
         )
         Base.metadata.create_all(
             self.engine,
-            tables=[cast(Table, m.__table__) for m in (Tenant, User, ProvisioningOperation)],
+            tables=[
+                cast(Table, m.__table__)
+                for m in (
+                    Tenant,
+                    User,
+                    ProvisioningOperation,
+                    Invitation,
+                    TenantEmailPolicy,
+                    TenantEmailDomain,
+                    PlatformEmailPolicy,
+                )
+            ],
         )
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
         self.ctx = TenantContext(uuid4())
@@ -122,7 +136,7 @@ def test_login_gate_t01_durable_checkpoint_and_active_membership_required(
     assert world.status() == mirror
 
 
-@pytest.mark.parametrize("status", [None, "INVITED", "ACTIVE"])
+@pytest.mark.parametrize("status", [None, "ACTIVE"])
 def test_login_gate_t02_legacy_subjects_keep_existing_behavior(
     world: World, status: str | None
 ) -> None:
@@ -130,6 +144,27 @@ def test_login_gate_t02_legacy_subjects_keep_existing_behavior(
         world.mirror(status)
     assert world.directory.sync(world.identity) == frozenset({"sbam-fde"})
     assert world.status() == "ACTIVE"
+
+
+def test_login_gate_t02b_an_invited_subject_needs_a_durable_onboarding_record(world: World) -> None:
+    """RED item B: a verified mailbox alone never activates; an unexpired PENDING invitation does,
+    once."""
+    world.mirror("INVITED")
+    assert world.directory.sync(world.identity) == frozenset()  # no record: stays INVITED, no roles
+    assert world.status() == "INVITED"
+    with world.sessions() as s:
+        s.add(
+            Invitation(
+                tenant_id=world.ctx.tenant_id, email="recipient@example.test", roles=["sbam-fde"],
+                membership=False, state="PENDING", token_hash="kc-direct:" + uuid4().hex,
+                expires_at=datetime.now(UTC) + timedelta(days=1), resend_count=0, row_version=1,
+            )
+        )  # fmt: skip
+        s.commit()
+    assert world.directory.sync(world.identity) == frozenset({"sbam-fde"})
+    assert world.status() == "ACTIVE"
+    with world.sessions() as s:  # single use: spent by the activation
+        assert s.query(Invitation).one().state == "ACCEPTED"
 
 
 def test_login_gate_t03_ambiguous_creation_binding_fails_closed(world: World) -> None:

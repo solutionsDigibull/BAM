@@ -46,6 +46,7 @@ from sbam_workers.build.codegen.bundle import (
 )
 from sbam_workers.build.codegen.render import RenderedSkeleton
 from sbam_workers.build.codegen.store import LoadedTemplate
+from sbam_workers.fenced import run_fenced
 
 STAGE = "assemble"
 BUNDLE_CONTENT_TYPE = "application/x-tar"
@@ -103,8 +104,10 @@ class SqlBundleStore:
     def assembled(
         self, inp: BuildStageInput, attempt_id: uuid.UUID, stored: StoredObject, bundle: Bundle
     ) -> None:
-        """Index the stored tar and mark the attempt ASSEMBLED, in one transaction."""
-        with self.sessions() as session:
+        """Index the stored tar and mark the attempt ASSEMBLED, in one transaction (Bar 2: under the
+        run's grant)."""
+
+        def business(session: Session) -> None:
             ArtifactRepository(session, self._ctx(inp)).index(
                 ArtifactKind.CODE_BUNDLE, stored, "sbam-worker"
             )
@@ -122,10 +125,15 @@ class SqlBundleStore:
             repo.update(row, version)
             session.commit()
 
+        run_fenced(
+            self.sessions, inp.tenant_id, inp.run_id, f"assemble:{attempt_id}:ok",
+            [str(attempt_id), bundle.bundle_sha256], business,
+        )  # fmt: skip
+
     def failed(
         self, inp: BuildStageInput, attempt_id: uuid.UUID, findings: tuple[SyntaxFinding, ...]
     ) -> None:
-        with self.sessions() as session:
+        def business(session: Session) -> None:
             repo = CodeAttemptRepository(session, self._ctx(inp))
             row = repo.get(attempt_id)
             if row is None:
@@ -137,6 +145,11 @@ class SqlBundleStore:
             row.black_config_sha256 = BLACK_CONFIG_SHA256
             repo.update(row, version)
             session.commit()
+
+        run_fenced(
+            self.sessions, inp.tenant_id, inp.run_id, f"assemble:{attempt_id}:failed",
+            [str(attempt_id), [f.as_dict() for f in findings]], business,
+        )  # fmt: skip
 
 
 def assembly_failed(attempt_id: uuid.UUID) -> ApplicationError:

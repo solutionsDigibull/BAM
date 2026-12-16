@@ -34,6 +34,22 @@ SUB_A, SUB_B = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-
 ADMIT = "SELECT * FROM bam_auth.admit_session_v1(%s,%s,%s,%s,%s,%s::timestamptz,%s,%s,%s)"
 ROLES = ("bam_guard_owner", "bam_auth_owner")
 
+__all__ = [
+    "DSN",
+    "ISSUER",
+    "SUB_A",
+    "SUB_B",
+    "UA",
+    "UB",
+    "A",
+    "B",
+    "World",
+    "as_login",
+    "op",
+    "w",
+    "w_root",
+]
+
 
 class World:
     def __init__(self, db: str, logins: dict[str, str]) -> None:

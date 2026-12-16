@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
@@ -69,6 +70,14 @@ async def commit(
     if_match: Annotated[str | None, Header()] = None,
 ) -> CommitAccepted:
     key = validate_idempotency_key(idempotency_key)
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.workflow_commit import joined  # lazy: import cycle
+
+        return await joined.request_commit_via_runtime(
+            runtime, app_sessions(request.app.state), storage, lambda: temporal_client(request),
+            user, project_id, workflow_id, if_match, key,
+        )  # fmt: skip
     return await service.request_commit(
         app_sessions(request.app.state),
         storage,
