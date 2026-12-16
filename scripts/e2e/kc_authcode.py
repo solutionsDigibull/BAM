@@ -27,7 +27,11 @@ def main() -> None:
     ap.add_argument("--client", default="sbam-swagger")
     ap.add_argument("--redirect", default="http://localhost:18000/api/v1/docs/oauth2-redirect")
     ap.add_argument("--user", required=True)
-    ap.add_argument("--password", required=True)
+    ap.add_argument(
+        "--password",
+        default=None,
+        help="falls back to $KC_AUTHCODE_PASSWORD if omitted, so the password never appears in argv/ps",
+    )
     ap.add_argument(
         "--acr",
         default="2",
@@ -41,6 +45,9 @@ def main() -> None:
         "later logins answer the code)",
     )
     args = ap.parse_args()
+    args.password = args.password or os.environ.get("KC_AUTHCODE_PASSWORD")
+    if not args.password:
+        sys.exit("password required: --password or $KC_AUTHCODE_PASSWORD")
 
     base = f"{args.kc}/realms/{args.realm}/protocol/openid-connect"
     # Local disposable HTTP stack: Keycloak marks KC_AUTH_SESSION_HASH Secure;SameSite=None, which
