@@ -37,7 +37,7 @@ describe("the continuation carries the account as a login hint (AUTH-04)", () =>
       { provider: "keycloak-fde", access_token: token(["sbam-admin"]) },
       { preferred_username: "admin-a", email: "admin-a@sbam.test" },
     );
-    expect(out).toBe("/login/continue?workspace=admin&login_hint=admin-a");
+    expect(out).toBe("/login/continuing?workspace=admin&login_hint=admin-a");
   });
 
   test("auth04_t02_the_email_is_the_fallback_and_an_unfit_hint_is_dropped", () => {
@@ -46,10 +46,10 @@ describe("the continuation carries the account as a login hint (AUTH-04)", () =>
         { provider: "keycloak-fde", access_token: token(["sbam-admin"]) },
         { email: "a@b.test" },
       ),
-    ).toBe("/login/continue?workspace=admin&login_hint=a%40b.test");
-    expect(continueUrl("admin", "two words")).toBe("/login/continue?workspace=admin");
-    expect(continueUrl("admin", "x".repeat(255))).toBe("/login/continue?workspace=admin");
-    expect(continueUrl("fde", undefined)).toBe("/login/continue?workspace=fde");
+    ).toBe("/login/continuing?workspace=admin&login_hint=a%40b.test");
+    expect(continueUrl("admin", "two words")).toBe("/login/continuing?workspace=admin");
+    expect(continueUrl("admin", "x".repeat(255))).toBe("/login/continuing?workspace=admin");
+    expect(continueUrl("fde", undefined)).toBe("/login/continuing?workspace=fde");
   });
 
   test("auth04_t03_a_role_the_portal_may_enter_still_signs_in_and_no_role_is_still_refused", () => {
