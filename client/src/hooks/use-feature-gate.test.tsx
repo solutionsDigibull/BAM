@@ -4,9 +4,9 @@ import { Refine } from "@refinedev/core";
 import { renderHook, waitFor } from "@testing-library/react";
 import { App } from "antd";
 import type { ReactNode } from "react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
-import { fakeApi } from "@/app/(admin)/admin/projects/test-harness";
+import { fakeApi, problem } from "@/app/(admin)/admin/projects/test-harness";
 import { dataProvider } from "@/providers/data-provider";
 
 import { FEATURE_NAMES, useFeatureGate } from "./use-feature-gate";
@@ -15,11 +15,18 @@ const GET = "GET /features";
 
 // Same Refine wiring as test-harness's renderWithRefine, as a `wrapper` for renderHook (which needs
 // a component, not a RenderResult).
+const onAuthError = vi.fn(async () => ({}));
 function withRefine({ children }: { children: ReactNode }) {
   return (
     <App>
       <Refine
         dataProvider={dataProvider}
+        authProvider={{
+          login: async () => ({ success: true }),
+          logout: async () => ({ success: true }),
+          check: async () => ({ authenticated: true }),
+          onError: onAuthError,
+        }}
         options={{
           disableTelemetry: true,
           reactQuery: { clientConfig: { defaultOptions: { queries: { retry: false } } } },
@@ -68,5 +75,14 @@ describe("useFeatureGate", () => {
     const { result } = renderHook(() => useFeatureGate("sow"), { wrapper: withRefine });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.disabled).toBe(false);
+  });
+
+  test("a 401 from GET /features fails open and never reaches the auth-error handler (no sign-out bounce)", async () => {
+    onAuthError.mockClear();
+    fakeApi({ [GET]: problem(401, "UNAUTHENTICATED") });
+    const { result } = renderHook(() => useFeatureGate("sow"), { wrapper: withRefine });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.disabled).toBe(false);
+    expect(onAuthError).not.toHaveBeenCalled();
   });
 });
