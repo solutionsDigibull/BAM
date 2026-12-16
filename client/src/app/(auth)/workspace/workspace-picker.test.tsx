@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const enterPortal = vi.hoisted(() => vi.fn());
-vi.mock("@/app/(auth)/actions", () => ({ enterWorkspacePortal: enterPortal }));
+vi.mock("@/app/(auth)/actions", () => ({ signOut: vi.fn(),
+  enterWorkspacePortal: enterPortal }));
 
 import { WorkspacePicker } from "./workspace-picker";
 

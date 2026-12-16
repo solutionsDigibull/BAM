@@ -4,14 +4,11 @@
 // validated by the API (BAM's own membership rows) and stored server-side as an httpOnly context; this
 // page only asks. A switch ends in a FULL navigation so the in-memory query cache, open streams and
 // subscriptions of the previous workspace are discarded with the document.
-import { Alert, Button, List, Spin, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { enterWorkspacePortal } from "@/app/(auth)/actions";
+import { enterWorkspacePortal, signOut } from "@/app/(auth)/actions";
 import { SESSION_END_PATH } from "@/lib/session-ended";
 import { safeCallback } from "@/lib/landing";
-import { PendingSubmitButton } from "@/components/ui-kit";
-import "@/components/ui-kit/account-flow.css";
 
 import {
   clearTenantScopedBrowserState,
@@ -31,6 +28,7 @@ type Listing = {
 };
 type State =
   | { kind: "loading" }
+  | { kind: "auto"; name: string }
   | { kind: "deny"; portal?: WorkspacePortal }
   | { kind: "pick"; workspaces: WorkspaceOption[]; current: string | null }
   | { kind: "verify"; tenantId: string; portal: WorkspacePortal; acr?: string }
@@ -43,7 +41,7 @@ export function WorkspacePicker() {
   const activePortal = useRef<WorkspacePortal | undefined>(undefined);
   const options = useRef<WorkspaceOption[]>([]);
   const inFlight = useRef(false);
-  const heading = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (state.kind !== "loading") heading.current?.focus();
@@ -182,7 +180,10 @@ export function WorkspacePicker() {
       if (current && !switching) {
         return void (await enter(target));
       }
-      if (list.decision === "auto" || workspaces.length === 1) return void choose(target.tenant_id);
+      if (list.decision === "auto" || workspaces.length === 1) {
+        setState({ kind: "auto", name: target.name });
+        return void choose(target.tenant_id);
+      }
       setState({ kind: "pick", workspaces, current });
     } catch {
       setState({ kind: "error", message: "Could not reach the server. Try again." });
@@ -195,88 +196,141 @@ export function WorkspacePicker() {
     void load();
   }, [load]);
 
+  const roleLabel = (role: string) =>
+    ({ admin: "Admin", fde: "FDE", "super-admin": "Super-admin" })[role.replace("sbam-", "")] ??
+    role.replace("sbam-", "");
+  const portalName = (portal?: WorkspacePortal) => (portal === "admin" ? "Admin" : "FDE");
+  const title =
+    state.kind === "loading"
+      ? "Signing you in"
+      : state.kind === "auto"
+        ? "Opening your workspace"
+        : state.kind === "deny"
+          ? "No workspace is available"
+          : state.kind === "verify"
+            ? "Verify your sign-in"
+            : state.kind === "error"
+              ? "We could not open your workspace"
+              : "Choose a workspace";
+  const lede =
+    state.kind === "loading"
+      ? "Checking which workspaces your account can open."
+      : state.kind === "auto"
+        ? `${state.name} is your only workspace. Taking you there now.`
+        : state.kind === "pick"
+          ? "Your account can open more than one workspace. Choose where to work."
+          : undefined;
+
   return (
-    <main className="account-flow">
-      <Typography.Title level={1} ref={heading} tabIndex={-1}>
-        Choose a workspace
-      </Typography.Title>
-      {state.kind === "loading" && <Spin aria-label="Loading workspaces" />}
+    <div className="login-ws">
+      <h1 className="login-title" ref={heading} tabIndex={-1}>
+        {title}
+      </h1>
+      {lede && (
+        <p
+          className="login-lede"
+          role={state.kind === "loading" || state.kind === "auto" ? "status" : undefined}
+        >
+          {state.kind === "loading" || state.kind === "auto" ? (
+            <span className="login-spinner" aria-hidden="true" />
+          ) : null}
+          {lede}
+        </p>
+      )}
       {state.kind === "deny" && (
-        <Alert
-          type="warning"
-          showIcon
-          message="No workspace is available"
-          description={
-            state.portal
-              ? `No active ${state.portal === "admin" ? "Admin" : "FDE"} workspace is available for this account.`
-              : "No active workspace is available for this account. Ask your administrator."
-          }
-          action={
-            state.portal && <Button href="/workspace?switch=1">Choose another workspace</Button>
-          }
-        />
+        <>
+          <div className="login-alert" role="alert">
+            <span>
+              {state.portal
+                ? `No active ${portalName(state.portal)} workspace is available for this account.`
+                : "No active workspace is available for this account."}
+            </span>
+          </div>
+          <p className="login-hint">
+            Ask your administrator to add you to a workspace, then sign in again.
+          </p>
+          <div className="login-ws-actions">
+            {state.portal && (
+              <a className="login-secondary" href="/workspace?switch=1">
+                Choose another workspace
+              </a>
+            )}
+            <form action={signOut}>
+              <button type="submit" className="login-secondary">
+                Sign out
+              </button>
+            </form>
+          </div>
+        </>
       )}
       {state.kind === "verify" && (
-        <Alert
-          type="info"
-          showIcon
-          message="Verify your sign-in"
-          description={
-            state.acr === "2"
+        <form action={enterWorkspacePortal} className="login-ws-actions">
+          <p className="login-lede">
+            {state.acr === "2"
               ? "Entering this workspace needs a recent multi-factor sign-in."
-              : "Entering this workspace needs a recent sign-in."
-          }
-          action={
-            <form action={enterWorkspacePortal}>
-              <input type="hidden" name="portal" value={state.portal} />
-              <input type="hidden" name="tenant_id" value={state.tenantId} />
-              <input type="hidden" name="verify" value="1" />
-              {state.acr && <input type="hidden" name="acr" value={state.acr} />}
-              <input
-                type="hidden"
-                name="next"
-                value={new URLSearchParams(window.location.search).get("next") ?? ""}
-              />
-              <PendingSubmitButton>Verify sign-in</PendingSubmitButton>
-            </form>
-          }
-        />
+              : "Entering this workspace needs a recent sign-in."}
+          </p>
+          <input type="hidden" name="portal" value={state.portal} />
+          <input type="hidden" name="tenant_id" value={state.tenantId} />
+          <input type="hidden" name="verify" value="1" />
+          {state.acr && <input type="hidden" name="acr" value={state.acr} />}
+          <input
+            type="hidden"
+            name="next"
+            value={new URLSearchParams(window.location.search).get("next") ?? ""}
+          />
+          <button type="submit" className="login-submit">
+            Verify sign-in
+          </button>
+        </form>
       )}
       {state.kind === "error" && (
-        <Alert
-          type="error"
-          showIcon
-          message={state.message}
-          action={<Button onClick={() => void load()}>Try again</Button>}
-        />
+        <>
+          <div className="login-alert" role="alert">
+            <span>{state.message}</span>
+          </div>
+          <div className="login-ws-actions">
+            <button type="button" className="login-submit" onClick={() => void load()}>
+              Try again
+            </button>
+            <form action={signOut}>
+              <button type="submit" className="login-secondary">
+                Sign out
+              </button>
+            </form>
+          </div>
+        </>
       )}
       {state.kind === "pick" && (
-        <List
-          bordered
-          dataSource={state.workspaces}
-          renderItem={(w) => (
-            <List.Item
-              actions={[
-                <Button
-                  key="open"
-                  type={w.tenant_id === state.current ? "default" : "primary"}
-                  loading={busy === w.tenant_id}
+        <ul className="login-ws-list" aria-label="Workspaces you can open">
+          {state.workspaces.map((w) => {
+            const current = w.tenant_id === state.current;
+            const opening = busy === w.tenant_id;
+            return (
+              <li key={w.tenant_id}>
+                <button
+                  type="button"
+                  className="login-ws-option"
+                  aria-label={`${current ? "Current" : "Open"} ${w.name}`}
+                  aria-describedby={`ws-meta-${w.tenant_id}`}
+                  aria-current={current || undefined}
+                  aria-busy={opening || undefined}
                   disabled={busy !== null}
-                  aria-label={`${w.tenant_id === state.current ? "Current" : "Open"} ${w.name}`}
                   onClick={() => void choose(w.tenant_id)}
                 >
-                  {w.tenant_id === state.current ? "Current" : "Open"}
-                </Button>,
-              ]}
-            >
-              <List.Item.Meta
-                title={w.name}
-                description={w.roles.map((r) => r.replace("sbam-", "")).join(", ")}
-              />
-            </List.Item>
-          )}
-        />
+                  <span className="login-ws-name">{w.name}</span>
+                  <span className="login-ws-meta" id={`ws-meta-${w.tenant_id}`}>
+                    {w.roles.map(roleLabel).join(", ")}
+                  </span>
+                  <span className="login-ws-state">
+                    {opening ? "Opening…" : current ? "Current workspace" : "Open"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </main>
+    </div>
   );
 }
