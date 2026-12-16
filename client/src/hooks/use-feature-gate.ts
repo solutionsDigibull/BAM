@@ -6,12 +6,15 @@
 // feature re-enabled on the backend is live again on the next page load/session refresh, no client
 // rebuild needed.
 //
-// Plain react-query, not Refine's useCustom, on purpose: this is a courtesy check, and a failing
-// one (even a 401) must never reach Refine's global auth-error handler, which signs the user out
-// and bounces the page to /login. The same reason NotificationCenter polls with plain react-query.
+// Plain react-query over the Refine data provider's `custom`, not Refine's `useCustom`, on purpose:
+// this is a courtesy check, and a failing one (even a 401) must never reach Refine's global
+// auth-error handler (which `useCustom` dispatches to), because that signs the user out and
+// bounces the page to /login. Going through the data provider keeps every caller on the one data
+// path: the app's HTTP provider, or the workbench's adapter (`workbench/api/adapter.ts`).
+import { useDataProvider } from "@refinedev/core";
 import { useQuery } from "@tanstack/react-query";
 
-import { API_BASE, toApiError, type ApiError } from "@/providers/data-provider";
+import type { ApiError } from "@/providers/data-provider";
 
 export const FEATURES_PATH = "features";
 
@@ -41,16 +44,13 @@ export interface FeatureGate {
 
 /** Whether `feature` is one this deployment doesn't offer yet. */
 export function useFeatureGate(feature: FeatureName): FeatureGate {
+  const getProvider = useDataProvider();
   const result = useQuery<FeaturesResponse, ApiError>({
     queryKey: ["feature-gate", FEATURES_PATH],
-    queryFn: async ({ signal }) => {
-      const res = await fetch(`${API_BASE}/${FEATURES_PATH}`, {
-        signal,
-        headers: { accept: "application/json" },
-        credentials: "same-origin",
-      });
-      if (!res.ok) throw await toApiError(res);
-      return (await res.json()) as FeaturesResponse;
+    queryFn: async () => {
+      const provider = getProvider();
+      if (!provider.custom) throw new Error("the data provider has no custom()");
+      return (await provider.custom<FeaturesResponse>({ url: FEATURES_PATH, method: "get" })).data;
     },
     retry: false,
   });
