@@ -118,14 +118,7 @@ def test_detector_key_shapes() -> None:
     masker = Masker(World().vault(CTX, ring()))
     pem_header = "-----" + "BEGIN" + " " + "PRIVATE" + " KEY" + "-----"
     out = masker.mask(
-        "sk-"
-        + "a" * 20
-        + " AKIA"
-        + "B" * 16
-        + " Bearer "
-        + "c" * 24
-        + " "
-        + pem_header
+        "sk-" + "a" * 20 + " AKIA" + "B" * 16 + " Bearer " + "c" * 24 + " " + pem_header
     )
     assert "sk-" + "a" * 20 not in out
     assert "AKIA" + "B" * 16 not in out
