@@ -73,3 +73,10 @@ targetRules = ["generic-api-key"]
 paths = ['''^server/tests/api/test_routine_drift_postgres\.py$''']
 regexTarget = "line"
 regexes = ['''apply_lease_mutation_v1''']
+
+[[allowlists]]
+description = "The masking regression test exercises PEM-header detection with a marker only; this exact test line contains no key material."
+condition = "AND"
+targetRules = ["private-key"]
+paths = ['''^server/tests/unit/test_masking_vault\.py$''']
+commits = ["04f8b62e310fe68ea357b4696f1ef2d31ce3a9d2"]
