@@ -1,9 +1,10 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { ParseInfo, Snapshot, UploadRecord } from "../api/types";
+import { type BamApi, setBamApi } from "../api/adapter";
 
 // The review screen's waiting state animates text with WebGL-free but timer-driven effects; a plain stub keeps the test about data.
 vi.mock("./ReviewWaiting", () => ({ ReviewWaiting: () => <p>Waiting for files</p> }));
@@ -17,7 +18,10 @@ const file = (id: string, name: string, p?: ParseInfo): UploadRecord =>
 const snapOf = (uploads: UploadRecord[], ingestion?: { fileIds: string[] }) =>
   ({ uploads, ingestion: ingestion && { runId: "r1", ...ingestion }, sowGeneration: [], persist: {}, steps: [{ editable: true }] }) as unknown as Snapshot;
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setBamApi(null);
+});
 
 const withClient = (ui: ReactElement) => <QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>;
 
@@ -105,6 +109,43 @@ describe("Standardize's one action is Approve, which starts ingestion (#711)", (
     // One Approve that opens Parse; it no longer starts ingestion a second time.
     expect(screen.getAllByRole("button", { name: /Approve/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Approving/ })).toBeNull();
+  });
+});
+
+describe("a failed Approve shows what went wrong, instead of nothing (#1585)", () => {
+  test("test_1585_the_api_being_unreachable_shows_a_visible_error", async () => {
+    setBamApi({
+      startIngestionRun: async () => {
+        throw new Error("The processing engine is unavailable. Try again shortly.");
+      },
+    } as unknown as BamApi);
+    render(withClient(<StandardizeFooter snap={snapOf([file("1", "rfq.pdf", parse({ pages: 2 }))])} />));
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("The processing engine is unavailable. Try again shortly.");
+    // The button is usable again (not stuck busy), so the FDE can retry.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Approve" }).getAttribute("aria-disabled")).not.toBe("true"));
+    // Nothing moved on: a failed command never opens Parse.
+    expect(screen.getByText(/will go to Context/)).toBeTruthy();
+  });
+
+  test("test_1585_a_retry_that_succeeds_clears_the_error", async () => {
+    let attempt = 0;
+    setBamApi({
+      startIngestionRun: async () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error("The processing engine is unavailable. Try again shortly.");
+        return { runId: "r1", at: "2026-12-17T00:00:00Z", fileIds: ["1"] };
+      },
+    } as unknown as BamApi);
+    render(withClient(<StandardizeFooter snap={snapOf([file("1", "rfq.pdf", parse({ pages: 2 }))])} />));
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
 

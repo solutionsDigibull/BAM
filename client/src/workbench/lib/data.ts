@@ -39,21 +39,29 @@ export function useCode(rev: string) {
   return { files: query.data?.data.files, error: query.error, isLoading: query.isLoading, refetch: query.refetch }
 }
 
-// Runs a backend command, then refreshes reads. Failures are logged (no notices, removed 9 Oct 2026); the screen's own
-// state (button, status, gate reason) shows what happened, and the backend keeps refusing invalid operations.
+// Runs a backend command, then refreshes reads. Most failures are logged and left to the screen's own state
+// (button, status, gate reason) to show, because the backend refused something and that refusal already shows
+// elsewhere. But when the command fails before anything is written server-side (network down, the API or
+// Temporal genuinely unreachable), there is no server-side state change for the screen to reflect - nothing
+// would be visible at all. So `run()` also keeps the failure's message, for the one screen state that has
+// nowhere else to show it (#1585): a Banner near the action, the same way other screens show one.
 export function useAction() {
   const qc = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   async function run<T>(label: string, fn: () => Promise<T>, opts: { success?: string; step?: StepId } = {}): Promise<T | undefined> {
     setBusy(label)
+    setError(null)
     try {
       return await fn()
     } catch (e) {
-      console.error(`${label} failed:`, (e as Error).message)
+      const message = (e as Error).message
+      console.error(`${label} failed:`, message)
+      setError(message)
     } finally {
       setBusy(null)
       void qc.invalidateQueries()
     }
   }
-  return { busy, run }
+  return { busy, error, run }
 }
