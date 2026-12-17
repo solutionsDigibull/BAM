@@ -49,7 +49,11 @@ async function pipelineStartedNotification(
   title: string,
 ): Promise<{ project: string; projectName: string; notif: Notif }> {
   const project = await newProject(admin, title, USERS.fdeA);
-  const { name: projectName } = await api<{ name: string }>(admin, "GET", `/admin/projects/${project}`);
+  const { name: projectName } = await api<{ name: string }>(
+    admin,
+    "GET",
+    `/admin/projects/${project}`,
+  );
   await uploadDocuments(fde, project, [
     {
       name: "e14-notes.txt",
@@ -145,7 +149,9 @@ test("test_notif_t02_mark_read_persists", async ({ browser }) => {
     await fde.reload();
     await fde.getByRole("button", { name: /^Notifications/ }).click();
     const rowAfterReload = notificationRow(fde, projectName);
-    await expect(rowAfterReload.getByRole("button", { name: STAGE_TITLE, exact: true })).toBeVisible();
+    await expect(
+      rowAfterReload.getByRole("button", { name: STAGE_TITLE, exact: true }),
+    ).toBeVisible();
     await expect(rowAfterReload.getByText("New", { exact: true })).toHaveCount(0);
   } finally {
     if (project) await archive(admin, project);
