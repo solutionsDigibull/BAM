@@ -33,7 +33,7 @@ services:
 
   keycloak-harden:
     image: sbam-api:local
-    entrypoint: ["sh", "-ec", "python /kc/harden_realm.py --url http://keycloak:8080 --mfa optional --blacklist-mounted && python /kc/harden_realm.py --url http://keycloak:8080 --mfa optional --blacklist-mounted --verify --allow-login-client sbam-swagger"]
+    entrypoint: ["sh", "-ec", "python /kc/harden_realm.py --url http://keycloak:8080 --mfa password --blacklist-mounted && python /kc/harden_realm.py --url http://keycloak:8080 --mfa password --blacklist-mounted --verify --allow-login-client sbam-swagger"]
     environment:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
     volumes: [./keycloak:/kc:ro]

@@ -200,13 +200,47 @@ def test_a18_t05b_the_super_admin_signs_in_with_a_security_key_only(mode: str) -
     assert configs["not-super-admin"] == {"condUserRole": "super-admin", "negate": "true"}
 
 
-def test_a18_t05c_default_is_optional_mfa_and_off_must_be_chosen() -> None:
-    # Policy (2026-12-17): MFA is optional at a normal sign-in; enrolment is mandatory only at
-    # account creation / invitation acceptance, never forced here.
-    assert render_realm.DEFAULT_MFA == "optional"
+def test_a18_t05c_default_is_password_signin_and_off_must_be_chosen() -> None:
+    # Blue (2026-12-17): password sign-in for everyone, no optional factor; only the super-admin keeps a key.
+    assert render_realm.DEFAULT_MFA == "password"
     default = json.loads(render_realm.render(SOURCE, ORIGIN))
     assert default["browserFlow"] == "browser-mfa"
     assert "browser-mfa standard factor" not in {f["alias"] for f in default["authenticationFlows"]}
+
+
+def level_conditions(r: dict[str, Any]) -> list[tuple[str, str]]:
+    """(flow, level) of every Level-of-Authentication condition execution in the browser flow."""
+    configs = {c["alias"]: c["config"] for c in r["authenticatorConfig"]}
+    return [
+        (flow, configs[e["authenticatorConfig"]]["loa-condition-level"])
+        for flow, steps in executions(r).items()
+        for e in steps
+        if e.get("authenticator") == "conditional-level-of-authentication"
+    ]
+
+
+def test_password_mode_has_one_level_condition_per_level_and_no_optional_factor() -> None:
+    # Keycloak builds its acr->level map from every level condition and answers discovery 500
+    # ("Duplicate key 2") when two share a level: never render two.
+    r = realm("password")
+    levels = [lvl for _, lvl in level_conditions(r)]
+    assert sorted(levels) == ["1", "2"]
+    aliases = {f["alias"] for f in r["authenticationFlows"]}
+    assert "browser-mfa level 2 optional factor" not in aliases
+    assert not any(a.endswith("-loa-2-user") for a in {c["alias"] for c in r["authenticatorConfig"]})
+    # every configured level condition is referenced by an execution (no orphan level-2 config)
+    used = {e.get("authenticatorConfig") for st in executions(r).values() for e in st}
+    loa = {c["alias"] for c in r["authenticatorConfig"] if "loa-condition-level" in c["config"]}
+    assert loa <= used
+
+
+def test_password_mode_keeps_the_super_admin_key_rule() -> None:
+    flows = executions(realm("password"))
+    key = flows["browser-mfa level 2 super-admin key"]
+    assert any(e.get("authenticator") == "webauthn-authenticator" and e.get("userSetupAllowed") for e in key)
+    assert not any(e.get("authenticator") == "auth-otp-form" for e in key)
+    forms = {e.get("flowAlias") for e in flows["browser-mfa forms"]}
+    assert "browser-mfa level 2 super-admin key" in forms
 
 
 def test_optional_mfa_never_enrols_a_normal_user_and_keeps_step_up() -> None:

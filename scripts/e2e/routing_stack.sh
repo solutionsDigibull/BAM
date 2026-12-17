@@ -98,7 +98,7 @@ up(){
     echo "WARNING: realm NOT hardened (RT_SKIP_REALM_HARDEN=1): this stack is NOT routing-ready (no MFA, no acr)" >&2
   else
     local harden=( "$VENV" -I "$ROOT/compose/keycloak/harden_realm.py" --url "http://127.0.0.1:$KC_PORT" \
-      --mfa optional --blacklist-mounted )  # no --origin: seed.sh already set the portal URIs for WEB_PORT (http)
+      --mfa password --blacklist-mounted )  # no --origin: seed.sh already set the portal URIs for WEB_PORT (http)
     KEYCLOAK_ADMIN_PASSWORD="$KC_PW" "${harden[@]}" || die "harden_realm failed"
     KEYCLOAK_ADMIN_PASSWORD="$KC_PW" "${harden[@]}" --verify --allow-login-client sbam-swagger || die "realm not hardened: not routing-ready"
   fi

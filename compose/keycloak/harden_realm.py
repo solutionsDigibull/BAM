@@ -151,7 +151,7 @@ def flows_with_loa(mode: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
 def aliases_of_ours() -> list[str]:
     """Every flow alias this script may create, whatever the mode (what a rebuild removes)."""
     names: list[str] = []
-    for mode in ("admins", "all", "optional"):
+    for mode in ("admins", "all", "optional", "password"):
         names += [f["alias"] for f in flows_with_loa(mode)[0]]
     return [*dict.fromkeys(names)]
 
@@ -734,7 +734,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.verify:
         if args.rollback or args.mfa == "off" or args.auth_time_only or args.email_verified_only:
-            parser.error("--verify checks the hardened state: use it with --mfa admins|all|optional only")
+            parser.error("--verify checks the hardened state: use it with --mfa admins|all|optional|password only")
         args.dry_run = True  # read-only by construction: every step below is planned, never done
     if args.apply_auth_time and not args.auth_time_only:
         parser.error("--apply-auth-time requires --auth-time-only")
