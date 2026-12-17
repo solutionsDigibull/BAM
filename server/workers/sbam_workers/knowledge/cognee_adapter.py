@@ -41,6 +41,7 @@ from sbam_contracts.knowledge import (
     cognee_dataset,
 )
 
+from sbam_workers.knowledge.masking import Masker
 from sbam_workers.llm.meter import (
     CREDIT_MARKER,
     CogneeStopped,
@@ -161,6 +162,14 @@ def item_key(item: KnowledgeItem) -> str:
     return f"{item.source_id}_{item.sha256}"
 
 
+def _masked_bytes(masker: Masker, source: ItemSource, data: bytes) -> bytes:
+    """`masker.mask_jsonl` for the masters export (every JSON string value on its own, ADR 0030
+    companion), else `masker.mask` for a plain-text derivative (`doc.md`, `goal.md`)."""
+    text = data.decode("utf-8")
+    masked = masker.mask_jsonl(text) if source is ItemSource.MASTERS else masker.mask(text)
+    return masked.encode("utf-8")
+
+
 def classify(exc: BaseException) -> BaseException:
     """Map a Cognee/LiteLLM/HTTP error to the adapter's error, by walking the cause chain."""
     seen: set[int] = set()
@@ -224,8 +233,19 @@ class CogneeAdapter:
         self._log("dataset ready", scope)
         return dataset
 
-    async def add(self, scope: ProjectScope, items: Sequence[KnowledgeItem]) -> AddResult:
-        """Add the items not in the dataset yet. All items are checked before anything is added."""
+    async def add(
+        self,
+        scope: ProjectScope,
+        items: Sequence[KnowledgeItem],
+        masker: Masker | None = None,
+    ) -> AddResult:
+        """Add the items not in the dataset yet. All items are checked before anything is added.
+
+        `masker`, when given, masks each item's text (ADR 0030 companion) before it reaches
+        Cognee: the sha256 integrity check below still runs against the stored bytes as they
+        really are, so masking never hides a corrupted upload. Items are the pipeline's own text
+        derivatives (`doc.md`/`doc.json`, `masters.jsonl`, `goal.md`), always UTF-8.
+        """
         dataset, who = await self._authorize(scope)
         await self._check_items(scope, items)
         async with _classified():
@@ -241,6 +261,8 @@ class CogneeAdapter:
             data = await asyncio.to_thread(self._storage.get, item.storage_key)
             if hashlib.sha256(data).hexdigest() != item.sha256:
                 raise ItemRejected(f"sha256 mismatch for item {item.source_id}")
+            if masker is not None:
+                data = await asyncio.to_thread(_masked_bytes, masker, item.source, data)
             with metered(scope.tenant_id, scope.project_id, "add"):
                 async with _classified():
                     await self._backend.add(who, dataset, key, data)

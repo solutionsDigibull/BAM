@@ -193,6 +193,8 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     _p("notification_outbox", _D, redacted=True),
     *(_p(t, _D, project=_PRJ) for t in _TENANT_OR_PROJECT),
     _p("upload_reservations", _D, project=_PRJ, actor="user_id"),
+    # Encrypted PII/secret mappings: no generic exposure; worker access stays project-scoped.
+    _p("vault_entries", _S, project=_PRJ),
     # Private actor/recipient content and secret delivery state.
     _p("assistant_threads", _P, project=_PRJ, actor="user_id"),
     _p("notifications", _P, project=_PRJ, actor="user_id"),

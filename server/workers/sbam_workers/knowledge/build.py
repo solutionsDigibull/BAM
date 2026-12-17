@@ -39,8 +39,11 @@ from functools import lru_cache
 from typing import Any
 
 import sbam_api.knowledge.models  # noqa: F401 - registers KnowledgeVersion for the state machine
+from sbam_api.connections.crypto import KeyRing
+from sbam_api.connections.keys import keyring_from_settings
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.settings import Settings
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantContext
 from sbam_api.ingest.models import DocumentVersion
@@ -81,6 +84,7 @@ from sbam_workers.fenced import assert_run_live, fenced_rerun
 from sbam_workers.knowledge.cognee_adapter import CogneeAdapter, CogneeUnavailable, item_key
 from sbam_workers.knowledge.derivatives import DOC_MD, Derivative, derivatives_of
 from sbam_workers.knowledge.embedding_probe import EmbeddingProviderRejected, probe_embeddings
+from sbam_workers.knowledge.masking import Masker, Vault, flagged_from_masters
 from sbam_workers.llm.meter import CogneeStopped, Stop, StopCause
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
@@ -107,6 +111,7 @@ class BuildDeps:
     sessions: sessionmaker[Session]
     storage: StorageBackend
     adapter: CogneeAdapter
+    keyring: KeyRing  # masking Vault (ADR 0030 companion): values encrypted, never in BuildDeps
     heartbeat: Callable[[], None] = lambda: None
     probe: Callable[[], Awaitable[None]] | None = None  # fails fast on a refused provider key
     derivatives: Callable[[Any], dict[str, Derivative]] = derivatives_of
@@ -258,6 +263,16 @@ def _pin_masters(
         for doc in pinned
     ]
     return item, len(report.included), documents
+
+
+def _masker(deps: BuildDeps, inp: RunInput, masters: KnowledgeItem) -> Masker:
+    """One project Vault for this build (ADR 0030 companion): the admin's flag, read from the
+    pinned masters.jsonl, plus the Vault itself. Built once per build so every item masked in this
+    run agrees on the same tokens as the SOW/ISATVON bundle-load path (`sow.generate._bundle`),
+    which reads the same masters export straight from storage."""
+    text = deps.storage.get(masters.storage_key).decode("utf-8")
+    vault = Vault(deps.sessions, _ctx(inp), deps.keyring)
+    return Masker(vault, flagged_from_masters(text))
 
 
 def goal_markdown(goal: str) -> bytes:
@@ -454,6 +469,7 @@ async def build_version(deps: BuildDeps, inp: RunInput, *, attempt: int = 1) -> 
         masters, included, master_docs = await asyncio.to_thread(_pin_masters, deps, inp, version)
         items, entries = await asyncio.to_thread(_documents, deps, inp)
         goal = await asyncio.to_thread(_goal, deps, inp)
+        masker = await asyncio.to_thread(_masker, deps, inp, masters)
         sha = {item.source_id: item.sha256 for item in items}
         if deps.probe is not None:
             await deps.probe()
@@ -468,18 +484,18 @@ async def build_version(deps: BuildDeps, inp: RunInput, *, attempt: int = 1) -> 
         for item in items:
             await _stop_if_cancelled(deps, inp, version.id)
             await _live(deps, inp)
-            entries.append(await _add_one(deps.adapter, scope, item))
+            entries.append(await _add_one(deps.adapter, scope, item, masker))
         if included:
             await _live(deps, inp)
-        if included and not await _add_masters(deps.adapter, scope, masters):
+        if included and not await _add_masters(deps.adapter, scope, masters, masker):
             included = 0
         added_docs = 0
         for master_doc in master_docs:  # context only: never an FDE source (C3)
             await _live(deps, inp)
-            added_docs += await _add_masters(deps.adapter, scope, master_doc)
+            added_docs += await _add_masters(deps.adapter, scope, master_doc, masker)
         if goal is not None:
             await _live(deps, inp)
-        if goal is not None and not await _add_masters(deps.adapter, scope, goal):
+        if goal is not None and not await _add_masters(deps.adapter, scope, goal, masker):
             goal = None  # context only, like the masters: a refusal never fails the build
         context = (masters, *master_docs, *([goal] if goal else []))
         coverage = KnowledgeCoverage(
@@ -531,11 +547,11 @@ async def build_version(deps: BuildDeps, inp: RunInput, *, attempt: int = 1) -> 
 
 
 async def _add_one(
-    adapter: CogneeAdapter, scope: ProjectScope, item: KnowledgeItem
+    adapter: CogneeAdapter, scope: ProjectScope, item: KnowledgeItem, masker: Masker
 ) -> CoverageEntry:
     """One document; Cognee down propagates, anything else is this document's failure only."""
     try:
-        await adapter.add(scope, [item])
+        await adapter.add(scope, [item], masker)
     except CogneeUnavailable:
         raise
     except Exception as exc:  # one failing document must not stop the others
@@ -547,11 +563,13 @@ async def _add_one(
     return CoverageEntry(document_version_id=item.source_id, status=SourceStatus.ADDED)
 
 
-async def _add_masters(adapter: CogneeAdapter, scope: ProjectScope, item: KnowledgeItem) -> bool:
+async def _add_masters(
+    adapter: CogneeAdapter, scope: ProjectScope, item: KnowledgeItem, masker: Masker
+) -> bool:
     """The masters context (masters.jsonl, or a parsed master document) helps but is not
     required: a refusal is logged, the build goes on."""
     try:
-        await adapter.add(scope, [item])
+        await adapter.add(scope, [item], masker)
     except CogneeUnavailable:
         raise
     except Exception as exc:
@@ -572,6 +590,7 @@ def _deps() -> BuildDeps:
         sessions=mirror.sessions(),
         storage=make_backend(WorkerSettings()),  # type: ignore[call-arg]  # values from the env
         adapter=default_adapter(),
+        keyring=keyring_from_settings(Settings()),  # type: ignore[call-arg]  # values from the env
         probe=probe_embeddings,
     )
 
@@ -581,6 +600,7 @@ def _with_heartbeat(deps: BuildDeps) -> BuildDeps:
         sessions=deps.sessions,
         storage=deps.storage,
         adapter=deps.adapter,
+        keyring=deps.keyring,
         heartbeat=activity.heartbeat,
         probe=deps.probe,
         derivatives=deps.derivatives,

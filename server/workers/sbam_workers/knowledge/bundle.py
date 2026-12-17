@@ -286,6 +286,7 @@ async def build_okf_bundle(inp: StageRef) -> IdResult:
         sessions=base.sessions,
         storage=base.storage,
         adapter=base.adapter,
+        keyring=base.keyring,
         heartbeat=activity.heartbeat,
         derivatives=base.derivatives,
         clock=base.clock,
