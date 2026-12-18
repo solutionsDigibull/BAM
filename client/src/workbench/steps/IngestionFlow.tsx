@@ -33,7 +33,7 @@ export function useIngestStart(snap: Snapshot) {
   const files = Object.values(useUppyState(uppy, s => s.files))
   const inFlight = files.filter(f => f.progress.uploadStarted && !f.progress.uploadComplete && !f.error).length
   const uploadErrors = files.filter(f => f.error).length
-  const { busy, run } = useAction()
+  const { busy, error, run } = useAction()
   const startingRef = useRef(false)
   const starting = busy === 'Start ingestion'
   const editable = snap.steps[0]!.editable
@@ -49,7 +49,7 @@ export function useIngestStart(snap: Snapshot) {
     // The backend starts the knowledge build for the released files with the run above; nothing else to start here.
     goScreen('1.9') // Parse shows the extraction that follows (user action, so moving the view is allowed)
   }
-  return { start, block, starting, inFlight, uploadErrors }
+  return { start, block, starting, inFlight, uploadErrors, error }
 }
 
 /** The FDE never sees scan or quarantine terms (they run inside Upload): the same gate, said neutrally. */
