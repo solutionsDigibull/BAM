@@ -1,0 +1,9 @@
+[Unit]
+Description=SBAM: renew database principal bindings that are due (alerts when one is expired or expiring)
+After=docker.service
+
+[Service]
+Type=oneshot
+# --check exits 2 and prints ALERT lines while a binding is due: the unit then shows as failed (alert).
+# Renewal itself is `--apply --backup-path <dir>` after a backup, run by the operator or the release job.
+ExecStart=/home/admin/bam-state/renew-principals-check.sh
