@@ -97,7 +97,7 @@ def main() -> None:
 
     engine = make_engine(sa_url)
     bindings: list[tuple[object, str]] = []
-    until = datetime.now(UTC) + timedelta(days=1)
+    until = datetime.now(UTC) + timedelta(days=30)  # was 1 day: every binding expired the day after install (20261218)
     with engine.begin() as conn:
         install_registry(conn)
         for i, t in enumerate(tenants):

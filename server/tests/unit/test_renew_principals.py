@@ -66,3 +66,11 @@ def test_routing_update_publishes_new_logins_before_dropping_retired_ones(tmp_pa
     assert (tmp_path / "secrets" / "new").stat().st_mode & 0o777 == 0o600
     renew.update_routing(tmp_path, [], {"old"})
     assert [b["login"] for b in json.loads((tmp_path / "routing.json").read_text())["bindings"]] == ["new"]
+
+
+def test_a_superseded_active_generation_is_planned_for_retirement_only() -> None:
+    """After an interrupted run: generation 2 is issued and valid, generation 1 is still ACTIVE. Nothing is issued."""
+    rows = [row(1, NOW - timedelta(days=1)), row(2, NOW + timedelta(days=29))]
+    plan = renew.plan_renewals(rows, NOW, WINDOW)
+    assert len(plan) == 1 and plan[0].next_generation is None
+    assert [r.generation for r in plan[0].retire] == [1]

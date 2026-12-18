@@ -45,7 +45,7 @@ class Row:
 class Renewal:
     tenant_id: str
     purpose: str
-    next_generation: int
+    next_generation: int | None  # None: nothing to issue, only superseded older generations to retire
     retire: tuple[Row, ...]  # every still-ACTIVE older generation of this (tenant, purpose)
     reason: str
 
@@ -60,18 +60,25 @@ def plan_renewals(rows: list[Row], now: datetime, renew_before: timedelta) -> li
     for (tenant, purpose), members in sorted(groups.items()):
         active = sorted((r for r in members if r.state == "ACTIVE"), key=lambda r: r.generation)
         newest = active[-1] if active else None
+        if newest is not None and newest.valid_until > now + renew_before:
+            # nothing to issue; but an older ACTIVE generation left behind by an interrupted run is retired now
+            stale = tuple(r for r in active if r.generation < newest.generation)
+            if stale:
+                plan.append(Renewal(tenant, purpose, None, stale, "older generation superseded, not yet retired"))
+            continue
         if newest is None:
             reason = "no active binding"
         elif newest.valid_until <= now:
             reason = f"generation {newest.generation} expired {newest.valid_until.isoformat()}"
-        elif newest.valid_until <= now + renew_before:
-            reason = f"generation {newest.generation} expires {newest.valid_until.isoformat()}"
         else:
-            continue
+            reason = f"generation {newest.generation} expires {newest.valid_until.isoformat()}"
         plan.append(
             Renewal(tenant, purpose, max(r.generation for r in members) + 1, tuple(active), reason)
         )
     return plan
+
+
+LOCK_KEY = 5_203_118_001  # pg_advisory_lock key: one renewal at a time
 
 
 def alert_lines(plan: list[Renewal]) -> list[str]:
@@ -145,6 +152,9 @@ def main() -> int:
     root_dsn = f"postgresql://postgres:{os.environ['POSTGRES_PASSWORD']}@{args.host}:{args.port}/{args.db}"
     now = datetime.now(UTC)
     with psycopg.connect(root_dsn, autocommit=True) as root:
+        if args.apply and not root.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_KEY,)).fetchone()[0]:
+            print("renew_principals: another renewal is running; nothing done", file=sys.stderr)
+            return 3  # session lock: released when this connection closes
         rows = read_rows(root)
         plan = plan_renewals(rows, now, timedelta(days=args.renew_before_days))
         for line in alert_lines(plan):
@@ -187,6 +197,8 @@ def main() -> int:
             try:
                 with engine.begin() as conn:  # one transaction: any failure issues nothing
                     for p in plan:
+                        if p.next_generation is None:
+                            continue
                         issued.append(
                             provision_principal(
                                 conn,
@@ -206,11 +218,12 @@ def main() -> int:
             try:
                 with engine.begin() as conn:
                     for r in old:
-                        retire_principal(conn, role_oid=r.role_oid, operation_id=uuid.uuid4())
+                        retire_principal(conn, role_oid=r.role_oid, operation_id=uuid.uuid4())  # one transaction
             finally:
                 engine.dispose()
 
-        with_install_privileges(root, args.owner, platform_owner, issue)
+        if any(p.next_generation is not None for p in plan):
+            with_install_privileges(root, args.owner, platform_owner, issue)
         # The new generations are committed: publish them BEFORE retiring the old ones, so no request lacks a login.
         update_routing(Path(args.out), issued, set())
         for b, _ in issued:
