@@ -33,6 +33,11 @@ test("e15_1_t01 admin and FDE land in their own portals; the wrong portal is ref
   // settles at all, tracked separately). Let it run its course either way rather than race it.
   await wrong.waitForLoadState("networkidle", { timeout: 150_000 }).catch(() => {});
   expect(new URL(wrong.url()).pathname).not.toBe("/projects");
-  const guardRes = await wrong.request.get(`${new URL(wrong.url()).origin}/api/proxy/api/v1/projects?limit=1`);
-  expect(guardRes.status(), "no FDE session must have resulted from admin creds at the FDE login").not.toBe(200);
+  const guardRes = await wrong.request.get(
+    `${new URL(wrong.url()).origin}/api/proxy/api/v1/projects?limit=1`,
+  );
+  expect(
+    guardRes.status(),
+    "no FDE session must have resulted from admin creds at the FDE login",
+  ).not.toBe(200);
 });
