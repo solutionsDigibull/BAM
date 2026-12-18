@@ -14,7 +14,7 @@ from typing import TypeVar
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
-from sbam_api.identity.assurance import require_assurance
+from sbam_api.identity.assurance import ORDINARY_ACCESS_ACR, require_assurance
 from sbam_api.identity.authentication_commit import (
     AuthenticationCommitOwner,
     AuthenticationCommitReceipt,
@@ -260,7 +260,7 @@ def prepare_customer_session(
     ):
         raise CustomerAdapterUnavailableError("verified customer binding unavailable")
     require_assurance(
-        user, minimum=2 if required_role is SessionRole.ADMIN else 1, max_age=None, now=clock()
+        user, minimum=ORDINARY_ACCESS_ACR, max_age=None, now=clock()
     )
 
     def held(current: Session, scope: CustomerContext) -> None:

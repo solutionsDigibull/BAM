@@ -16,7 +16,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
-from sbam_api.identity.assurance import require_assurance
+from sbam_api.identity.assurance import ORDINARY_ACCESS_ACR, require_assurance
 from sbam_api.identity.repositories.central import CentralCapture
 from sbam_api.identity.session_policy import Activity, Binding, SessionRole
 from sbam_api.identity.session_transactions import (
@@ -112,7 +112,7 @@ class SqlReadAdmissionStage:
             assert_verified_ingress(user, binding, source_until)
             require_assurance(
                 user,
-                minimum=2 if required_role is SessionRole.ADMIN else 1,
+                minimum=ORDINARY_ACCESS_ACR,
                 max_age=None,
                 now=clock(),
             )

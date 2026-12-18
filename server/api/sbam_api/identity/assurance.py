@@ -15,6 +15,9 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError
 
 _LEVELS = {"1": 1, "2": 2}
+# Ordinary authorised access (Admin and FDE alike) needs a verified password sign-in (acr 1). A second factor is
+# optional there; privileged operations ask for a fresh acr 2 themselves (require_assurance(minimum=2, max_age=...)).
+ORDINARY_ACCESS_ACR = 1
 _EMAIL: TypeAdapter[str] = TypeAdapter(Email)
 FUTURE_SKEW_SECONDS = 5
 

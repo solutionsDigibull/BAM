@@ -297,21 +297,20 @@ def test_prepare_assembles_guards_in_order_without_new_root(
     "role,roles,expected_minimum",
     [
         (SessionRole.FDE, frozenset({"sbam-fde"}), 1),
-        (SessionRole.ADMIN, frozenset({"sbam-admin"}), 2),
+        (SessionRole.ADMIN, frozenset({"sbam-admin"}), 1),  # owner policy 2026-12-17: MFA optional
         (SessionRole.ANY, frozenset({"sbam-fde"}), 1),
         (SessionRole.ANY, frozenset({"sbam-admin"}), 1),
     ],
 )
-def test_any_role_never_forces_admins_stronger_assurance_bar(
+def test_ordinary_access_assurance_bar_is_acr_1_for_every_role(
     monkeypatch: pytest.MonkeyPatch,
     role: SessionRole,
     roles: frozenset[str],
     expected_minimum: int,
 ) -> None:
-    """ANY resolves to whichever of FDE/ADMIN the caller holds, but must never silently upgrade
-    the assurance bar: an admin-held token going through required_role=ANY stays at minimum=1,
-    same as an FDE-held one, never ADMIN's minimum=2 (request_adapters.py only raises it for
-    `is SessionRole.ADMIN` exactly)."""
+    """Ordinary authorised access needs acr 1 (a verified password sign-in) for Admin and FDE alike; a second
+    factor is optional at sign-in (owner policy 2026-12-17). Privileged operations ask for a fresh acr 2
+    themselves (step-up), so no role silently gets a stronger or weaker bar here."""
     w = EnrollmentWorld()
     captured: list[int] = []
 
