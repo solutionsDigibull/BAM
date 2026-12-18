@@ -48,6 +48,10 @@ export function guard(baseURL: string | undefined): void {
 /** The real login: the portal's sign-in button, then Keycloak's identity-first pages. */
 export async function keycloakLogin(page: Page, portal: Portal, username: string, query = "") {
   await page.goto(`/login-${portal}${query}`);
+  // Legacy /login-<portal> routes redirect to /login (M8). Wait for that redirect and for hydration
+  // before typing: a fill made mid-hydration is cleared on submit, so the form posts an empty username.
+  await page.waitForURL(/\/login(\?|$)/);
+  await page.waitForLoadState("networkidle");
   // The BuLLM form requires a username and passes it to Keycloak as a login hint.
   await page.getByLabel("Username or email").fill(username);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
