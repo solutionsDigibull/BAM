@@ -36,6 +36,8 @@ services:
     entrypoint: ["sh", "-ec", "python /kc/harden_realm.py --url http://keycloak:8080 --mfa password --blacklist-mounted && python /kc/harden_realm.py --url http://keycloak:8080 --mfa password --blacklist-mounted --verify --allow-login-client sbam-swagger"]
     environment:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+      # hosted deployments: harden sets the portal clients' redirect, web-origin and post-logout URIs from this host
+      SBAM_PORTAL_HOST: ${SBAM_PORTAL_HOST:-}
     volumes: [./keycloak:/kc:ro]
     networks: [sbam_internal]
     depends_on:

@@ -210,3 +210,37 @@ def test_acr_gate_07_verify_names_a_non_portal_login_client_unless_a_local_rehea
     live.extra = []
     live.clients[PORTALS[0]]["directAccessGrantsEnabled"] = True
     assert harden_realm.main(argv) == 1 and f"'{PORTALS[0]}'" in capsys.readouterr().out
+
+
+def test_sync_web_clients_sets_post_logout_uris_from_the_portal_origin() -> None:
+    """A hosted realm keeps the dev `localhost` post-logout URI unless harden is given the portal origin
+    (live: Admin logout failed with invalid_redirect_uri). sync_web_clients must set all three URI fields."""
+    origin = "https://bam.example.com"
+    wanted = render_realm.web_client_uris(origin)
+    clients = {
+        cid: {
+            "id": f"id-{cid}",
+            "clientId": cid,
+            "redirectUris": ["http://localhost:3000/*"],
+            "webOrigins": ["http://localhost:3000"],
+            "attributes": {"post.logout.redirect.uris": "http://localhost:3000/login"},
+        }
+        for cid in wanted
+    }
+    puts: dict[str, dict] = {}
+
+    class FakeAdmin:
+        def api(self, method: str, path: str, body: object = None) -> object:
+            if method == "GET":
+                cid = path.split("clientId=")[1]
+                return [clients[cid]]
+            puts[path.rsplit("/", 1)[1]] = body  # type: ignore[assignment]
+            return None
+
+    plan = harden_realm.Plan(False)
+    harden_realm.sync_web_clients(FakeAdmin(), origin, plan)  # type: ignore[arg-type]
+    for cid, want in wanted.items():
+        sent = puts[f"id-{cid}"]
+        assert sent["attributes"]["post.logout.redirect.uris"] == want["postLogout"]
+        assert sent["redirectUris"] == want["redirectUris"]
+        assert "localhost" not in str(sent["attributes"]["post.logout.redirect.uris"])
